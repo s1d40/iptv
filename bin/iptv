@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+#
+# IPTV Stream Hub - Gerenciador CLI & Serviço em Background
+#
+
+# Resolve o diretório real do projeto (mesmo se chamado via symlink)
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "$SOURCE" ]; do
+  DIR="$( cd -P "$( dirname "$SOURCE" )" >/dev/null 2>&1 && pwd )"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$( cd -P "$( dirname "$SOURCE" )" >/dev/null 2>&1 && pwd )"
+DIR="$( cd "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd )"
+
+PID_FILE="$DIR/data/server.pid"
+LOG_FILE="$DIR/logs/server.log"
+PORT=8080
+
+mkdir -p "$DIR/data" "$DIR/logs"
+
+# Cores do terminal
+GREEN="\033[1;32m"
+BLUE="\033[1;34m"
+CYAN="\033[1;36m"
+YELLOW="\033[1;33m"
+RED="\033[1;31m"
+BOLD="\033[1m"
+RESET="\033[0m"
+
+is_running() {
+    if [ -f "$PID_FILE" ]; then
+        PID=$(cat "$PID_FILE")
+        if ps -p "$PID" > /dev/null 2>&1; then
+            return 0
+        fi
+    fi
+    # Verificação secundária por porta
+    if lsof -i :$PORT > /dev/null 2>&1 || ss -tulpn | grep -q ":$PORT"; then
+        return 0
+    fi
+    return 1
+}
+
+start_server() {
+    if is_running; then
+        echo -e "${YELLOW}⚠️  O servidor IPTV já está rodando em:${RESET} ${CYAN}http://localhost:$PORT${RESET}"
+        return 0
+    fi
+
+    echo -e "${BLUE}⏳ Iniciando servidor IPTV em background...${RESET}"
+    nohup python3 "$DIR/server.py" >> "$LOG_FILE" 2>&1 &
+    PID=$!
+    echo "$PID" > "$PID_FILE"
+    sleep 1
+
+    if ps -p "$PID" > /dev/null 2>&1; then
+        echo -e "${GREEN}✅ Servidor IPTV iniciado com sucesso! (PID: $PID)${RESET}"
+        echo -e "   🌐 Acesso Web: ${CYAN}http://localhost:$PORT${RESET}"
+        echo -e "   📝 Logs em:    ${DIR}/logs/server.log"
+    else
+        echo -e "${RED}❌ Falha ao iniciar o servidor. Verifique os logs com: iptv logs${RESET}"
+    fi
+}
+
+stop_server() {
+    echo -e "${YELLOW}⏳ Parando servidor IPTV...${RESET}"
+    STOPPED=0
+
+    if [ -f "$PID_FILE" ]; then
+        PID=$(cat "$PID_FILE")
+        if ps -p "$PID" > /dev/null 2>&1; then
+            kill "$PID" 2>/dev/null
+            STOPPED=1
+        fi
+        rm -f "$PID_FILE"
+    fi
+
+    # Parar instâncias remanescentes de server.py
+    pkill -f "python3 $DIR/server.py" 2>/dev/null && STOPPED=1
+
+    if [ $STOPPED -eq 1 ]; then
+        echo -e "${GREEN}✅ Servidor IPTV parado com sucesso.${RESET}"
+    else
+        echo -e "${YELLOW}ℹ️  Nenhum servidor IPTV estava em execução.${RESET}"
+    fi
+}
+
+status_server() {
+    echo -e "${BLUE}=====================================================${RESET}"
+    echo -e "  📺 ${CYAN}${BOLD}IPTV Stream Hub - Status do Serviço${RESET}"
+    echo -e "${BLUE}=====================================================${RESET}"
+
+    if is_running; then
+        if [ -f "$PID_FILE" ]; then
+            PID=$(cat "$PID_FILE")
+            echo -e "  Status:  ${GREEN}● ONLINE (Rodando em Background)${RESET}"
+            echo -e "  PID:     $PID"
+        else
+            echo -e "  Status:  ${GREEN}● ONLINE (Ativo na porta $PORT)${RESET}"
+        fi
+        echo -e "  URL:     ${CYAN}http://localhost:$PORT${RESET}"
+        echo -e "  Logs:    $LOG_FILE"
+    else
+        echo -e "  Status:  ${RED}○ OFFLINE (Parado)${RESET}"
+        echo -e "  Dica:    Execute ${GREEN}iptv start${RESET} para iniciar o servidor."
+    fi
+    echo -e "${BLUE}=====================================================${RESET}"
+}
+
+show_logs() {
+    if [ ! -f "$LOG_FILE" ]; then
+        echo -e "${YELLOW}Nenhum log encontrado ainda.${RESET}"
+        return
+    fi
+    echo -e "${CYAN}Exibindo logs em tempo real (Pressione Ctrl+C para sair):${RESET}"
+    tail -f "$LOG_FILE"
+}
+
+open_browser() {
+    if ! is_running; then
+        start_server
+    fi
+    echo -e "${GREEN}🚀 Abrindo http://localhost:$PORT no navegador...${RESET}"
+    if which explorer.exe > /dev/null 2>&1; then
+        explorer.exe "http://localhost:$PORT"
+    elif which wslview > /dev/null 2>&1; then
+        wslview "http://localhost:$PORT"
+    elif which xdg-open > /dev/null 2>&1; then
+        xdg-open "http://localhost:$PORT"
+    fi
+}
+
+run_cli() {
+    python3 "$DIR/play_iptv.py"
+}
+
+enable_autostart() {
+    SERVICE_FILE="$HOME/.config/systemd/user/iptv.service"
+    mkdir -p "$HOME/.config/systemd/user"
+    cat <<EOF > "$SERVICE_FILE"
+[Unit]
+Description=IPTV Stream Hub Web Server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=$DIR
+ExecStart=/usr/bin/python3 $DIR/server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+
+    systemctl --user daemon-reload
+    systemctl --user enable iptv
+    systemctl --user restart iptv
+    echo -e "${GREEN}✅ Autostart ativado! O servidor iniciará automaticamente com o WSL/Windows/Linux.${RESET}"
+    echo -e "   Comando do serviço: ${CYAN}systemctl --user status iptv${RESET}"
+}
+
+disable_autostart() {
+    systemctl --user stop iptv 2>/dev/null
+    systemctl --user disable iptv 2>/dev/null
+    rm -f "$HOME/.config/systemd/user/iptv.service"
+    systemctl --user daemon-reload
+    echo -e "${YELLOW}ℹ️  Autostart desativado.${RESET}"
+}
+
+show_help() {
+    echo -e "${CYAN}${BOLD}IPTV Stream Hub CLI${RESET}"
+    echo -e "${CYAN}Uso:${RESET} iptv <comando>"
+    echo ""
+    echo -e "${GREEN}Comandos disponíveis:${RESET}"
+    echo -e "  ${YELLOW}start${RESET}             Inicia o servidor web em background"
+    echo -e "  ${YELLOW}stop${RESET}              Para o servidor web"
+    echo -e "  ${YELLOW}restart${RESET}           Reinicia o servidor web"
+    echo -e "  ${YELLOW}status${RESET}            Exibe o status atual e URL de acesso"
+    echo -e "  ${YELLOW}open${RESET}              Abre o app no navegador padrão"
+    echo -e "  ${YELLOW}logs${RESET}              Acompanha os logs em tempo real (tail -f)"
+    echo -e "  ${YELLOW}cli${RESET}               Abre o Player Interativo de Terminal com MPV"
+    echo -e "  ${YELLOW}autostart enable${RESET}  Ativa início automático no boot via systemd"
+    echo -e "  ${YELLOW}autostart disable${RESET} Desativa início automático no boot"
+    echo ""
+}
+
+case "$1" in
+    start)
+        start_server
+        ;;
+    stop)
+        stop_server
+        ;;
+    restart)
+        stop_server
+        sleep 1
+        start_server
+        ;;
+    status)
+        status_server
+        ;;
+    logs)
+        show_logs
+        ;;
+    open)
+        open_browser
+        ;;
+    cli)
+        run_cli
+        ;;
+    autostart)
+        if [ "$2" == "enable" ] || [ "$2" == "on" ]; then
+            enable_autostart
+        elif [ "$2" == "disable" ] || [ "$2" == "off" ]; then
+            disable_autostart
+        else
+            echo -e "${YELLOW}Uso:${RESET} iptv autostart [enable|disable]"
+        fi
+        ;;
+    help|--help|-h|"")
+        show_help
+        ;;
+    *)
+        echo -e "${RED}Comando desconhecido:${RESET} $1"
+        show_help
+        exit 1
+        ;;
+esac

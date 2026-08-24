@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IPTV Stream Hub - WSL Linux</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <!-- HLS.js para reprodução nativa de .m3u8 no navegador -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+</head>
+<body class="layout-split">
+  <div class="app-container">
+    <!-- Barra Superior (Header) -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect>
+            <polyline points="17 2 12 7 7 2"></polyline>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>IPTV Hub</h1>
+          <span class="badge-wsl">WSL Linux</span>
+        </div>
+      </div>
+
+      <!-- Barra de Busca Central -->
+      <div class="search-container">
+        <div class="search-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+        </div>
+        <input type="text" id="searchInput" placeholder="Buscar filmes, séries, emissoras... (Pressione '/' para focar)" autocomplete="off">
+        <button id="clearSearchBtn" class="clear-search-btn" title="Limpar busca" style="display: none;">&times;</button>
+        <span class="search-shortcut">/</span>
+      </div>
+
+      <!-- Ações do Cabeçalho -->
+      <div class="header-actions">
+        <!-- Alternador de Layout (Lado a Lado vs Topo) -->
+        <div class="layout-toggle" title="Alternar Layout de Visualização">
+          <button id="layoutSplitBtn" class="toggle-btn active" title="Layout Dividido (Player Fixo ao Lado)">
+            <span>◫ Lado a Lado</span>
+          </button>
+          <button id="layoutTopBtn" class="toggle-btn" title="Layout Topo (Player no Topo)">
+            <span>⬒ Topo Fixo</span>
+          </button>
+        </div>
+
+        <button id="viewFavoritesBtn" class="action-btn" title="Ver meus canais e filmes favoritos">
+          <span class="icon">⭐</span>
+          <span class="btn-label">Favoritos</span>
+          <span id="favoritesCount" class="counter-badge">0</span>
+        </button>
+
+        <button id="addPlaylistBtn" class="action-btn primary" title="Adicionar lista M3U personalizada">
+          <span class="icon">➕</span>
+          <span class="btn-label">Adicionar Lista</span>
+        </button>
+
+        <div class="view-toggle">
+          <button id="gridModeBtn" class="view-btn active" title="Visualização em Grade">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7"></rect>
+              <rect x="14" y="3" width="7" height="7"></rect>
+              <rect x="14" y="14" width="7" height="7"></rect>
+              <rect x="3" y="14" width="7" height="7"></rect>
+            </svg>
+          </button>
+          <button id="listModeBtn" class="view-btn" title="Visualização em Lista Compacta">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line>
+              <line x1="3" y1="12" x2="3.01" y2="12"></line>
+              <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Layout Principal -->
+    <div class="main-layout">
+      <!-- Menu Lateral (Playlists) -->
+      <aside class="sidebar">
+        <div class="sidebar-section-title">
+          <span>COLEÇÕES & PLAYLISTS</span>
+          <button id="refreshPlaylistBtn" class="mini-refresh-btn" title="Atualizar dados">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M23 4v6h-6"></path>
+              <path d="M1 20v-6h6"></path>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+          </button>
+        </div>
+
+        <nav id="playlistNav" class="playlist-nav">
+          <div class="loading-shimmer sidebar-shimmer"></div>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="wsl-hint">
+            <div class="wsl-hint-icon">⚡</div>
+            <div class="wsl-hint-text">
+              <strong>WSLg Ativo:</strong> Clique em <em>"Abrir no MPV"</em> para reprodução nativa sem travamentos.
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Área de Conteúdo Dividida / Responsiva -->
+      <div class="content-wrapper">
+        <!-- Coluna de Canais (com Scroll Independente) -->
+        <section class="channels-section">
+          <!-- Cabeçalho da Lista de Canais -->
+          <div class="channels-header">
+            <div class="header-left">
+              <h3 id="currentPlaylistTitle">Canais & Filmes</h3>
+              <span id="channelsCountBadge" class="count-pill">0 títulos</span>
+            </div>
+
+            <!-- Filtro de Categorias Internas (Pills) -->
+            <div id="categoryPills" class="category-pills"></div>
+          </div>
+
+          <!-- Grade de Canais com Scroll Independente -->
+          <div id="channelsScrollContainer" class="channels-scroll-container">
+            <div id="channelsGrid" class="channels-grid grid-mode"></div>
+          </div>
+        </section>
+
+        <!-- Coluna do Player de Vídeo (Fixo e Sempre Visível!) -->
+        <aside id="playerSidebar" class="player-sidebar-container">
+          <section id="playerSection" class="player-container">
+            <div class="video-wrapper">
+              <video id="videoPlayer" controls playsinline poster="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25' viewBox='0 0 800 450'><rect width='100%25' height='100%25' fill='%230f141c'/><text x='50%25' y='50%25' font-family='sans-serif' font-size='20' fill='%2364748b' text-anchor='middle' dy='.3em'>Selecione um canal ou filme</text></svg>"></video>
+              
+              <!-- Overlay de Carregamento / Erro -->
+              <div id="playerStatusOverlay" class="player-status-overlay" style="display: none;">
+                <div class="spinner"></div>
+                <p id="playerStatusMessage">Conectando ao stream...</p>
+                <div id="playerFallbackActions" class="fallback-actions" style="display: none;">
+                  <button id="tryProxyBtn" class="btn-fallback">Tentar via Proxy CORS</button>
+                  <button id="openMpvFallbackBtn" class="btn-fallback primary">Abrir no MPV (WSL)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Barra de Informações do Canal Atual -->
+            <div class="channel-info-bar">
+              <div class="channel-meta">
+                <div class="channel-logo-wrapper">
+                  <img id="currentChannelLogo" src="" alt="" style="display: none;">
+                  <div id="currentChannelPlaceholder" class="logo-placeholder">📺</div>
+                </div>
+                <div class="channel-details">
+                  <div class="title-row">
+                    <h2 id="currentChannelName">Selecione um Canal / Filme</h2>
+                    <span id="liveBadge" class="badge-live" style="display: none;">
+                      <span class="pulsing-dot"></span> AO VIVO
+                    </span>
+                    <span id="qualityBadge" class="badge-quality" style="display: none;">1080p</span>
+                  </div>
+                  <div class="meta-row">
+                    <span id="currentChannelCategory" class="badge-cat">Playlist</span>
+                    <span id="streamUrlText" class="stream-url-text">Nenhum stream ativo</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="player-action-controls">
+                <button id="favCurrentBtn" class="btn-ctrl" title="Favoritar este título">
+                  <span class="icon">⭐</span>
+                  <span>Favoritar</span>
+                </button>
+
+                <button id="playMpvCurrentBtn" class="btn-ctrl primary" title="Abrir janela externa no MPV com aceleração de hardware">
+                  <span class="icon">🚀</span>
+                  <span>Abrir no MPV</span>
+                </button>
+
+                <button id="copyStreamUrlBtn" class="btn-ctrl" title="Copiar link do stream">
+                  <span class="icon">📋</span>
+                  <span>Copiar Link</span>
+                </button>
+
+                <button id="reloadStreamBtn" class="btn-ctrl" title="Recarregar stream">
+                  <span class="icon">🔄</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Adicionar Lista Personalizada -->
+  <div id="addModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Adicionar Lista M3U Personalizada</h3>
+        <button id="closeModalBtn" class="close-btn">&times;</button>
+      </div>
+      <form id="addPlaylistForm" class="modal-body">
+        <div class="form-group">
+          <label for="customName">Nome da Lista</label>
+          <input type="text" id="customName" placeholder="Ex: Minha Lista IPTV, Pluto TV..." required>
+        </div>
+
+        <div class="form-group">
+          <label for="customUrl">URL da Playlist (M3U / M3U8)</label>
+          <input type="url" id="customUrl" placeholder="https://exemplo.com/playlist.m3u" required>
+        </div>
+
+        <div class="form-group">
+          <label for="customIcon">Ícone / Emoji</label>
+          <input type="text" id="customIcon" value="📺" maxlength="2">
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="cancelModalBtn" class="btn-secondary">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar e Carregar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastNotification" class="toast" style="display: none;"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+# IPTV Stream Hub - Zero External Python Dependencies!
+# Built 100% on Python 3 Standard Library (http.server, socketserver, urllib, json, re, subprocess, threading).
+#
+# Recommended System Packages:
+# - python3 (>= 3.8)
+# - mpv (optional, for native hardware-accelerated playback in WSL / Linux)

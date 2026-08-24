@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+
+# IPTV Hub Runtime & Cache
+data/cache/*
+!data/cache/.gitkeep
+data/*.pid
+logs/*
+!logs/.gitkeep
+*.log
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
