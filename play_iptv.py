@@ -95,8 +95,16 @@ def play_channel(channel):
             "mpv",
             "--title=" + channel["name"],
             "--user-agent=IPTVSmartersPro",
+            "--force-window=yes",
+            "--keep-open=no",
+            "--network-timeout=15",
             "--cache=yes",
-            "--demuxer-lavf-o=timeout=10000000",
+            "--cache-secs=60",
+            "--demuxer-max-bytes=250M",
+            "--demuxer-max-back-bytes=100M",
+            "--demuxer-readahead-secs=60",
+            "--demuxer-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
+            "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
             channel["url"]
         ])
     except Exception as e:

@@ -12,6 +12,7 @@ venv/
 data/cache/*
 !data/cache/.gitkeep
 data/*.pid
+data/*.json
 logs/*
 !logs/.gitkeep
 *.log

@@ -3,13 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>IPTV Stream Hub - WSL Linux</title>
+  <title>IPTV Stream Hub - 100% Web Player</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
-  <!-- HLS.js para reprodução nativa de .m3u8 no navegador -->
+  
+  <!-- HLS.js para reprodução nativa de streams .m3u8 no navegador -->
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <!-- mpegts.js para reprodução MSE de streams MPEG-TS diretos (.ts) sem MPV -->
+  <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js"></script>
 </head>
 <body class="layout-split">
   <div class="app-container">
@@ -24,11 +27,11 @@
         </div>
         <div class="brand-text">
           <h1>IPTV Hub</h1>
-          <span class="badge-wsl">WSL Linux</span>
+          <span class="badge-wsl">Web Native</span>
         </div>
       </div>
 
-      <!-- Barra de Busca Central -->
+      <!-- Barra de Busca Central Inteligente -->
       <div class="search-container">
         <div class="search-icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -36,7 +39,7 @@
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </div>
-        <input type="text" id="searchInput" placeholder="Buscar filmes, séries, emissoras... (Pressione '/' para focar)" autocomplete="off">
+        <input type="text" id="searchInput" placeholder="Buscar filmes, séries, emissoras, 4K, gêneros... (Pressione '/' para focar)" autocomplete="off">
         <button id="clearSearchBtn" class="clear-search-btn" title="Limpar busca" style="display: none;">&times;</button>
         <span class="search-shortcut">/</span>
       </div>
@@ -110,7 +113,7 @@
           <div class="wsl-hint">
             <div class="wsl-hint-icon">⚡</div>
             <div class="wsl-hint-text">
-              <strong>WSLg Ativo:</strong> Clique em <em>"Abrir no MPV"</em> para reprodução nativa sem travamentos.
+              <strong>Web Player:</strong> Verificação de status e reprodução nativa sem MPV.
             </div>
           </div>
         </div>
@@ -120,36 +123,140 @@
       <div class="content-wrapper">
         <!-- Coluna de Canais (com Scroll Independente) -->
         <section class="channels-section">
-          <!-- Cabeçalho da Lista de Canais -->
+          <!-- Cabeçalho e Painel de Filtros e Busca -->
           <div class="channels-header">
-            <div class="header-left">
-              <h3 id="currentPlaylistTitle">Canais & Filmes</h3>
-              <span id="channelsCountBadge" class="count-pill">0 títulos</span>
+            <div class="header-top-row">
+              <div class="header-left">
+                <h3 id="currentPlaylistTitle">Canais & Filmes</h3>
+                <span id="channelsCountBadge" class="count-pill">0 títulos</span>
+              </div>
+              
+              <div class="quick-stats-summary" id="resultsCountSummary">
+                Exibindo <strong id="visibleCountNumber">0</strong> canais
+              </div>
             </div>
 
-            <!-- Filtro de Categorias Internas (Pills) -->
-            <div id="categoryPills" class="category-pills"></div>
+            <!-- Toolbar de Filtros & Health Check -->
+            <div class="channels-toolbar">
+              <!-- Linha 1: Controles de Saúde e Ordenação -->
+              <div class="toolbar-row main-controls">
+                <div class="health-controls">
+                  <label class="switch-toggle" title="Ocultar automaticamente canais e filmes offline/quebrados">
+                    <input type="checkbox" id="hideOfflineToggle" checked>
+                    <span class="slider"></span>
+                    <span class="toggle-text">Ocultar Offline</span>
+                  </label>
+
+                  <span id="healthStatsBadge" class="health-badge-pill" title="Status dos canais desta lista">
+                    <span class="status-dot green"></span>
+                    <span id="onlineCountText">0 Online</span>
+                    <span class="divider">/</span>
+                    <span id="offlineCountText">0 Offline</span>
+                  </span>
+
+                  <button id="startHealthScanBtn" class="btn-scan" title="Testar velocidade e disponibilidade dos canais em segundo plano">
+                    <span class="icon">⚡</span>
+                    <span>Testar Conexões</span>
+                  </button>
+                </div>
+
+                <div class="sort-and-cat-tools">
+                  <div class="tool-select-box">
+                    <label for="categorySelect" class="tool-label">Categoria:</label>
+                    <select id="categorySelect" class="toolbar-dropdown">
+                      <option value="all">📂 Todas as Categorias</option>
+                    </select>
+                  </div>
+
+                  <div class="tool-select-box">
+                    <label for="sortSelect" class="tool-label">Ordenar:</label>
+                    <select id="sortSelect" class="toolbar-dropdown">
+                      <option value="default">📋 Padrão</option>
+                      <option value="speed">⚡ Mais Rápidos (Ping)</option>
+                      <option value="quality">💎 Resolução (4K ➔ SD)</option>
+                      <option value="name_asc">🔤 Nome (A ➔ Z)</option>
+                      <option value="name_desc">🔤 Nome (Z ➔ A)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Linha 2: Barra de Progresso de Varredura (quando ativa) -->
+              <div id="healthScanProgressContainer" class="scan-progress-container" style="display: none;">
+                <div class="scan-progress-info">
+                  <div class="progress-left">
+                    <span class="pulsing-spinner"></span>
+                    <span id="scanProgressText">Testando canais (0/0)...</span>
+                  </div>
+                  <div class="progress-right">
+                    <span id="scanStatsPill" class="scan-stats-pill">0 🟢 / 0 🔴</span>
+                    <span id="scanProgressPercent">0%</span>
+                  </div>
+                </div>
+                <div class="scan-progress-bar">
+                  <div id="scanProgressBarFill" class="scan-progress-fill" style="width: 0%;"></div>
+                </div>
+              </div>
+
+              <!-- Linha 3: Filtros Rápidos de Qualidade / Resolução -->
+              <div class="toolbar-row quality-row">
+                <div class="quality-chips" id="qualityChips">
+                  <span class="filter-label-inline">Qualidade:</span>
+                  <button class="chip-btn active" data-quality="all">Todas</button>
+                  <button class="chip-btn" data-quality="4K">💎 4K / UHD</button>
+                  <button class="chip-btn" data-quality="FHD">⚡ 1080p FHD</button>
+                  <button class="chip-btn" data-quality="HD">📺 720p HD</button>
+                  <button class="chip-btn" data-quality="SD">📼 SD</button>
+                </div>
+              </div>
+
+              <!-- Linha 4: Pílulas de Categorias (Pills) -->
+              <div id="categoryPills" class="category-pills"></div>
+            </div>
           </div>
 
-          <!-- Grade de Canais com Scroll Independente -->
+          <!-- Grade de Canais com Scroll Independente e Carregamento Progressivo -->
           <div id="channelsScrollContainer" class="channels-scroll-container">
             <div id="channelsGrid" class="channels-grid grid-mode"></div>
+            <div id="loadingMoreSentinel" class="loading-more-container" style="display: none;">
+              <div class="spinner-small"></div>
+              <span>Carregando mais títulos...</span>
+            </div>
           </div>
         </section>
 
         <!-- Coluna do Player de Vídeo (Fixo e Sempre Visível!) -->
         <aside id="playerSidebar" class="player-sidebar-container">
           <section id="playerSection" class="player-container">
-            <div class="video-wrapper">
-              <video id="videoPlayer" controls playsinline poster="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25' viewBox='0 0 800 450'><rect width='100%25' height='100%25' fill='%230f141c'/><text x='50%25' y='50%25' font-family='sans-serif' font-size='20' fill='%2364748b' text-anchor='middle' dy='.3em'>Selecione um canal ou filme</text></svg>"></video>
+            <div class="video-wrapper" id="videoWrapper">
+              <video id="videoPlayer" controls playsinline></video>
               
-              <!-- Overlay de Carregamento / Erro -->
+              <!-- Placeholder de Início -->
+              <div id="emptyPlayerPlaceholder" class="empty-player-placeholder">
+                <div class="empty-icon">📺</div>
+                <p>Selecione um canal ou filme para assistir</p>
+              </div>
+
+              <!-- Overlay de Áudio Visualizer -->
+              <div id="audioVisualizerOverlay" class="audio-visualizer-overlay" style="display: none;">
+                <div class="audio-waves">
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+                </div>
+                <span class="audio-tag">Transmissão de Áudio Ativa</span>
+              </div>
+
+              <!-- Overlay de Carregamento / Status / Erro -->
               <div id="playerStatusOverlay" class="player-status-overlay" style="display: none;">
                 <div class="spinner"></div>
                 <p id="playerStatusMessage">Conectando ao stream...</p>
                 <div id="playerFallbackActions" class="fallback-actions" style="display: none;">
+                  <button id="tryTranscodeBtn" class="btn-fallback primary">🔄 Tentar Transcoder FFmpeg</button>
                   <button id="tryProxyBtn" class="btn-fallback">Tentar via Proxy CORS</button>
-                  <button id="openMpvFallbackBtn" class="btn-fallback primary">Abrir no MPV (WSL)</button>
+                  <button id="openMpvFallbackBtn" class="btn-fallback">Abrir no MPV (Opcional)</button>
                 </div>
               </div>
             </div>
@@ -163,28 +270,58 @@
                 </div>
                 <div class="channel-details">
                   <div class="title-row">
-                    <h2 id="currentChannelName">Selecione um Canal / Filme</h2>
+                    <h2 id="currentChannelName">Nenhum Canal Selecionado</h2>
                     <span id="liveBadge" class="badge-live" style="display: none;">
                       <span class="pulsing-dot"></span> AO VIVO
                     </span>
                     <span id="qualityBadge" class="badge-quality" style="display: none;">1080p</span>
+                    <span id="engineBadge" class="badge-engine" title="Engine ativa de reprodução">⚡ Auto</span>
+                    <span id="bufferHealthBadge" class="badge-buffer" style="display: none;" title="Buffer acumulado em memória">🛡️ Buffer: 0s</span>
+                    <span id="channelHealthBadge" class="badge-card-ping" style="display: none;">🟢 210ms</span>
                   </div>
                   <div class="meta-row">
                     <span id="currentChannelCategory" class="badge-cat">Playlist</span>
-                    <span id="streamUrlText" class="stream-url-text">Nenhum stream ativo</span>
+                    <span id="streamUrlText" class="stream-url-text">Aguardando seleção...</span>
                   </div>
                 </div>
               </div>
 
+              <!-- Barra de Controles Rápidos do Player -->
               <div class="player-action-controls">
+                <div class="engine-select-container" title="Escolha a engine de reprodução no navegador">
+                  <label for="playerEngineSelect" class="engine-label">Engine:</label>
+                  <select id="playerEngineSelect" class="engine-dropdown">
+                    <option value="auto">⚡ Auto (Smart Web)</option>
+                    <option value="hls">📡 HLS.js</option>
+                    <option value="mpegts">🎞️ MPEG-TS (MSE)</option>
+                    <option value="transcode">🔄 Transcoder FFmpeg</option>
+                    <option value="native">🌐 HTML5 Nativo</option>
+                  </select>
+                </div>
+
+                <div class="buffer-select-container" title="Ajuste a quantidade de buffering para eliminar travamentos">
+                  <label for="playerBufferSelect" class="engine-label">Buffer:</label>
+                  <select id="playerBufferSelect" class="engine-dropdown">
+                    <option value="high" selected>🛡️ Anti-Travamento (30s)</option>
+                    <option value="balanced">⚖️ Equilibrado (15s)</option>
+                    <option value="max">🍿 Máximo VOD (60s)</option>
+                    <option value="low">⚡ Baixa Latência (5s)</option>
+                  </select>
+                </div>
+
+                <button id="aspectRatioBtn" class="btn-ctrl" title="Ajustar Proporção da Tela (16:9 / Ajustar / Preencher / 4:3)">
+                  <span class="icon">📐</span>
+                  <span id="aspectRatioLabel">16:9</span>
+                </button>
+
+                <button id="pipBtn" class="btn-ctrl" title="Picture-in-Picture (Janela Flutuante)">
+                  <span class="icon">🪟</span>
+                  <span>PiP</span>
+                </button>
+
                 <button id="favCurrentBtn" class="btn-ctrl" title="Favoritar este título">
                   <span class="icon">⭐</span>
                   <span>Favoritar</span>
-                </button>
-
-                <button id="playMpvCurrentBtn" class="btn-ctrl primary" title="Abrir janela externa no MPV com aceleração de hardware">
-                  <span class="icon">🚀</span>
-                  <span>Abrir no MPV</span>
                 </button>
 
                 <button id="copyStreamUrlBtn" class="btn-ctrl" title="Copiar link do stream">
@@ -194,6 +331,11 @@
 
                 <button id="reloadStreamBtn" class="btn-ctrl" title="Recarregar stream">
                   <span class="icon">🔄</span>
+                </button>
+
+                <button id="playMpvCurrentBtn" class="btn-ctrl mini-mpv" title="Abrir janela externa no MPV (Opcional)">
+                  <span class="icon">🚀</span>
+                  <span>MPV</span>
                 </button>
               </div>
             </div>
