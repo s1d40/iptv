@@ -5,9 +5,10 @@ Proxy HLS e MPEG-TS Resiliente a Redirecionamentos e CORS.
 import urllib.request
 import urllib.parse
 import re
+import time
 from core.config import USER_AGENT
 
-def handle_proxy_request(target_url, client_headers=None):
+def handle_proxy_request(target_url, client_headers=None, max_retries=2):
     """
     Executa a requisição ao servidor transmissor com User-Agent adequado,
     resolve a URL canônica após redirecionamentos (ex: jmp2.uk -> stitcher.pluto.tv)
@@ -24,20 +25,31 @@ def handle_proxy_request(target_url, client_headers=None):
         headers["Range"] = client_headers["Range"]
 
     req = urllib.request.Request(target_url, headers=headers)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        status_code = resp.status
-        content_type = resp.headers.get("Content-Type", "application/octet-stream")
-        raw_data = resp.read()
+    
+    last_err = None
+    for attempt in range(max_retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                status_code = resp.status
+                content_type = resp.headers.get("Content-Type", "application/octet-stream")
+                raw_data = resp.read()
 
-        canonical_url = resp.geturl()
-        canonical_base = canonical_url.rsplit("/", 1)[0] + "/"
+                canonical_url = resp.geturl()
+                canonical_base = canonical_url.rsplit("/", 1)[0] + "/"
 
-        is_hls = (
-            "mpegurl" in content_type.lower() or
-            canonical_url.endswith(".m3u8") or
-            target_url.endswith(".m3u8") or
-            raw_data.startswith(b"#EXTM3U")
-        )
+                is_hls = (
+                    "mpegurl" in content_type.lower() or
+                    canonical_url.endswith(".m3u8") or
+                    target_url.endswith(".m3u8") or
+                    raw_data.startswith(b"#EXTM3U")
+                )
+                break
+        except Exception as err:
+            last_err = err
+            if attempt < max_retries:
+                time.sleep(0.15 * (attempt + 1))
+                continue
+            raise last_err
 
         if is_hls:
             text = raw_data.decode("utf-8", errors="ignore")

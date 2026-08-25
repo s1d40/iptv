@@ -1476,7 +1476,7 @@ function playChannel(channel) {
 
   const url = (channel.url || '').toLowerCase();
   const isHls = url.endsWith('.m3u8') || url.includes('.m3u8') || url.includes('master') || url.includes('playlist') || url.includes('stitcher.pluto.tv');
-  const isTs = url.endsWith('.ts') || url.includes('.ts') || url.includes('/live/');
+  const isTs = url.endsWith('.ts') || url.includes('.ts') || url.includes('/live/') || /\/\d+$/.test(url);
   const engineMode = state.selectedEngine;
 
   if (engineMode === 'transcode') {
@@ -1525,6 +1525,11 @@ function playWithHls(channel, useProxy = true) {
       highBufferWatchdogPeriod: 2,
       nudgeOffset: 0.15,
       nudgeMaxRetry: 5,
+      fragLoadingMaxRetry: 6,
+      fragLoadingRetryDelay: 500,
+      fragLoadingMaxRetryTimeout: 8000,
+      manifestLoadingMaxRetry: 4,
+      manifestLoadingRetryDelay: 500,
       autoStartLoad: true
     });
     state.hlsInstance = hls;
@@ -1538,24 +1543,28 @@ function playWithHls(channel, useProxy = true) {
       monitorVideoTracks(channel);
     });
 
+    let hlsNetworkRetryCount = 0;
     hls.on(Hls.Events.ERROR, (event, data) => {
       console.warn('Hls.js Event Error:', data.type, data.details);
       if (data.fatal) {
         switch (data.type) {
           case Hls.ErrorTypes.NETWORK_ERROR:
-            console.log('Recuperando erro de rede HLS...');
-            hls.startLoad();
+            hlsNetworkRetryCount++;
+            if (hlsNetworkRetryCount <= 2 && data.details !== Hls.ErrorDetails.MANIFEST_LOAD_ERROR && data.details !== Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT) {
+              console.log('Recuperando erro de rede HLS...');
+              hls.startLoad();
+            } else {
+              console.warn('Falha persistente de rede HLS ou manifest inválido. Acionando Transcoder FFmpeg...');
+              showToast('🔄 Otimizando reprodução via Transcoder FFmpeg...');
+              playWithTranscoder(channel);
+            }
             break;
           case Hls.ErrorTypes.MEDIA_ERROR:
             console.log('Recuperando erro de mídia HLS...');
             hls.recoverMediaError();
             break;
           default:
-            if (!useProxy) {
-              playWithHls(channel, true);
-            } else {
-              playWithTranscoder(channel);
-            }
+            playWithTranscoder(channel);
             break;
         }
       } else if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR || data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL) {

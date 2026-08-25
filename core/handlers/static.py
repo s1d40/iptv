@@ -9,6 +9,10 @@ from core.config import STATIC_DIR
 def serve_static_file(handler, path, head_only=False):
     if path == "/" or path == "/index.html":
         file_path = os.path.join(STATIC_DIR, "index.html")
+    elif path == "/favicon.ico" and not os.path.exists(os.path.join(STATIC_DIR, "favicon.ico")):
+        handler.send_response(204)
+        handler.end_headers()
+        return True
     else:
         rel_path = path.lstrip("/")
         file_path = os.path.join(STATIC_DIR, rel_path)
