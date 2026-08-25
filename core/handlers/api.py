@@ -30,13 +30,29 @@ from core.stream import (
     TRANSCODER_LOCK
 )
 from core.external import launch_mpv_async, stop_mpv
+from core.tv import (
+    get_tv_catalog,
+    get_tv_status,
+    trigger_tv_sync
+)
 
 def handle_api_get(handler, path, query, head_only=False):
     """
     Roteia requisições GET para os módulos correspondentes.
     """
+    # 0. Nossa TV (Catálogo Unificado 100% Verificado)
+    if path == "/api/tv/catalog":
+        catalog = get_tv_catalog()
+        handler.send_json_response(catalog, head_only=head_only)
+        return True
+
+    elif path == "/api/tv/status" or path == "/api/tv/sync-progress":
+        status_info = get_tv_status()
+        handler.send_json_response(status_info, head_only=head_only)
+        return True
+
     # 1. Playlists
-    if path == "/api/playlists":
+    elif path == "/api/playlists":
         all_playlists = get_all_playlists()
         handler.send_json_response(all_playlists, head_only=head_only)
         return True
@@ -179,8 +195,19 @@ def handle_api_post(handler, path, data):
     """
     Roteia requisições POST para os módulos correspondentes.
     """
+    # 0. Nossa TV - Sincronização / Varredura Agendada Imediata
+    if path == "/api/tv/sync":
+        started = trigger_tv_sync(force=True)
+        status_info = get_tv_status()
+        handler.send_json_response({
+            "status": "ok" if started else "busy",
+            "message": "Sincronização iniciada em background" if started else "Varredura já em andamento",
+            "sync": status_info
+        })
+        return True
+
     # 1. Health Scan em Lote
-    if path == "/api/health/scan":
+    elif path == "/api/health/scan":
         playlist_id = data.get("playlist_id", "default")
         urls = data.get("urls", [])
         if not urls:

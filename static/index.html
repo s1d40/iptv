@@ -18,7 +18,7 @@
   <div class="app-container">
     <!-- Barra Superior (Header) -->
     <header class="app-header">
-      <div class="brand">
+      <div class="brand" id="brandHomeBtn" style="cursor: pointer;" title="Ir para a Nossa TV (Catálogo Verificado)">
         <div class="brand-icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect>
@@ -26,8 +26,8 @@
           </svg>
         </div>
         <div class="brand-text">
-          <h1>IPTV Hub</h1>
-          <span class="badge-wsl">Web Native</span>
+          <h1>Nossa TV</h1>
+          <span class="badge-wsl">100% Online</span>
         </div>
       </div>
 
@@ -39,13 +39,26 @@
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </div>
-        <input type="text" id="searchInput" placeholder="Buscar filmes, séries, emissoras, 4K, gêneros... (Pressione '/' para focar)" autocomplete="off">
+        <input type="text" id="searchInput" placeholder="Buscar filmes, séries, emissoras, 4K, esportes... (Pressione '/' para focar)" autocomplete="off">
         <button id="clearSearchBtn" class="clear-search-btn" title="Limpar busca" style="display: none;">&times;</button>
         <span class="search-shortcut">/</span>
       </div>
 
       <!-- Ações do Cabeçalho -->
       <div class="header-actions">
+        <!-- Modo Principal Nossa TV -->
+        <button id="viewNossaTvBtn" class="action-btn primary" title="Ver o catálogo unificado da Nossa TV (Apenas canais funcionando)">
+          <span class="icon">📺</span>
+          <span class="btn-label">Nossa TV</span>
+        </button>
+
+        <!-- Favoritos -->
+        <button id="viewFavoritesBtn" class="action-btn" title="Ver meus canais e filmes favoritos">
+          <span class="icon">⭐</span>
+          <span class="btn-label">Favoritos</span>
+          <span id="favoritesCount" class="counter-badge">0</span>
+        </button>
+
         <!-- Alternador de Layout (Lado a Lado vs Topo) -->
         <div class="layout-toggle" title="Alternar Layout de Visualização">
           <button id="layoutSplitBtn" class="toggle-btn active" title="Layout Dividido (Player Fixo ao Lado)">
@@ -56,13 +69,7 @@
           </button>
         </div>
 
-        <button id="viewFavoritesBtn" class="action-btn" title="Ver meus canais e filmes favoritos">
-          <span class="icon">⭐</span>
-          <span class="btn-label">Favoritos</span>
-          <span id="favoritesCount" class="counter-badge">0</span>
-        </button>
-
-        <button id="addPlaylistBtn" class="action-btn primary" title="Adicionar lista M3U personalizada">
+        <button id="addPlaylistBtn" class="action-btn" title="Adicionar lista M3U personalizada">
           <span class="icon">➕</span>
           <span class="btn-label">Adicionar Lista</span>
         </button>
@@ -92,11 +99,23 @@
 
     <!-- Layout Principal -->
     <div class="main-layout">
-      <!-- Menu Lateral (Playlists) -->
+      <!-- Menu Lateral (Nossa TV & Playlists) -->
       <aside class="sidebar">
+        <!-- Seção Hero: Nossa TV -->
+        <div class="sidebar-hero-item active" id="sidebarNossaTvItem">
+          <div class="hero-item-content">
+            <span class="hero-icon">📺</span>
+            <div class="hero-text">
+              <strong>Nossa TV</strong>
+              <small id="sidebarTvOnlineCount">Carregando...</small>
+            </div>
+          </div>
+          <span class="badge-active-green">AO VIVO</span>
+        </div>
+
         <div class="sidebar-section-title">
-          <span>COLEÇÕES & PLAYLISTS</span>
-          <button id="refreshPlaylistBtn" class="mini-refresh-btn" title="Atualizar dados">
+          <span>LISTAS DE ORIGEM (M3U)</span>
+          <button id="refreshPlaylistBtn" class="mini-refresh-btn" title="Atualizar listas">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M23 4v6h-6"></path>
               <path d="M1 20v-6h6"></path>
@@ -111,9 +130,9 @@
 
         <div class="sidebar-footer">
           <div class="wsl-hint">
-            <div class="wsl-hint-icon">⚡</div>
+            <div class="wsl-hint-icon">⏰</div>
             <div class="wsl-hint-text">
-              <strong>Web Player:</strong> Verificação de status e reprodução nativa sem MPV.
+              <strong>Scheduler 8h:</strong> O backend escaneia e filtra canais quebrados automaticamente.
             </div>
           </div>
         </div>
@@ -125,6 +144,45 @@
         <section class="channels-section">
           <!-- Cabeçalho e Painel de Filtros e Busca -->
           <div class="channels-header">
+            <!-- Banner do Scheduler da Nossa TV -->
+            <div id="tvSchedulerBanner" class="scheduler-banner">
+              <div class="scheduler-banner-left">
+                <span class="live-dot-glow"></span>
+                <div class="scheduler-text-group">
+                  <div class="scheduler-main-text">
+                    <strong id="bannerTitle">Nossa TV — Catálogo Verificado</strong>
+                    <span id="tvOnlineBadge" class="badge-online-count">0 Ativos</span>
+                  </div>
+                  <div id="tvSyncMetaText" class="scheduler-sub-text">
+                    Auto-scan a cada 8 horas • Verificando status...
+                  </div>
+                </div>
+              </div>
+              <div class="scheduler-banner-right">
+                <button id="triggerTvSyncBtn" class="btn-sync-now" title="Forçar varredura completa de todas as listas agora">
+                  <span class="icon">🔄</span>
+                  <span id="syncBtnLabel">Sincronizar Agora</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Barra de Progresso de Sincronização da Nossa TV (quando em execução) -->
+            <div id="tvSyncProgressContainer" class="scan-progress-container" style="display: none;">
+              <div class="scan-progress-info">
+                <div class="progress-left">
+                  <span class="pulsing-spinner"></span>
+                  <span id="tvSyncStepText">Vasculhando e testando canais em segundo plano...</span>
+                </div>
+                <div class="progress-right">
+                  <span id="tvSyncStatsPill" class="scan-stats-pill">0 🟢 / 0 🔴</span>
+                  <span id="tvSyncPercent">0%</span>
+                </div>
+              </div>
+              <div class="scan-progress-bar">
+                <div id="tvSyncProgressBarFill" class="scan-progress-fill" style="width: 0%;"></div>
+              </div>
+            </div>
+
             <div class="header-top-row">
               <div class="header-left">
                 <h3 id="currentPlaylistTitle">Canais & Filmes</h3>
