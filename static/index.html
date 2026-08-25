@@ -156,6 +156,12 @@
                   <div id="tvSyncMetaText" class="scheduler-sub-text">
                     Auto-scan a cada 8 horas • Verificando status...
                   </div>
+                  <div class="acervo-stats-strip" id="acervoStatsStrip">
+                    <span class="acervo-pill" id="acervoTotalPill">📁 0 no Acervo</span>
+                    <span class="acervo-pill green" id="acervoStablePill">🟢 0 Estáveis</span>
+                    <span class="acervo-pill yellow" id="acervoIntermittentPill">🟡 0 Intermitentes</span>
+                    <span class="acervo-pill red" id="acervoDormantPill">🔴 0 Inativos</span>
+                  </div>
                 </div>
               </div>
               <div class="scheduler-banner-right">
@@ -239,7 +245,18 @@
                 </div>
               </div>
 
-              <!-- Linha 2: Barra de Progresso de Varredura (quando ativa) -->
+              <!-- Linha 2: Filtro de Nível de Confiabilidade (Tiers do Acervo) -->
+              <div class="toolbar-row tier-row" id="tierFilterRow">
+                <div class="tier-chips" id="tierChips">
+                  <span class="filter-label-inline">Confiabilidade:</span>
+                  <button class="chip-tier-btn active" data-tier="stable">🟢 Estáveis (100% Online)</button>
+                  <button class="chip-tier-btn" data-tier="intermittent">🟡 Intermitentes (Oscilando)</button>
+                  <button class="chip-tier-btn" data-tier="dormant">🔴 Inativos (Dormindo)</button>
+                  <button class="chip-tier-btn" data-tier="all">🌐 Acervo Completo</button>
+                </div>
+              </div>
+
+              <!-- Linha 3: Barra de Progresso de Varredura (quando ativa) -->
               <div id="healthScanProgressContainer" class="scan-progress-container" style="display: none;">
                 <div class="scan-progress-info">
                   <div class="progress-left">
@@ -256,7 +273,7 @@
                 </div>
               </div>
 
-              <!-- Linha 3: Filtros Rápidos de Qualidade / Resolução -->
+              <!-- Linha 4: Filtros Rápidos de Qualidade / Resolução -->
               <div class="toolbar-row quality-row">
                 <div class="quality-chips" id="qualityChips">
                   <span class="filter-label-inline">Qualidade:</span>
@@ -268,7 +285,7 @@
                 </div>
               </div>
 
-              <!-- Linha 4: Pílulas de Categorias (Pills) -->
+              <!-- Linha 5: Pílulas de Categorias (Pills) -->
               <div id="categoryPills" class="category-pills"></div>
             </div>
           </div>

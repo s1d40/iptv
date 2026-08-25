@@ -40,10 +40,17 @@ def handle_api_get(handler, path, query, head_only=False):
     """
     Roteia requisições GET para os módulos correspondentes.
     """
-    # 0. Nossa TV (Catálogo Unificado 100% Verificado)
+    # 0. Nossa TV (Catálogo Unificado & Acervo Permanente com Tiers)
     if path == "/api/tv/catalog":
-        catalog = get_tv_catalog()
+        tier = query.get("tier", ["stable"])[0]
+        catalog = get_tv_catalog(tier_filter=tier)
         handler.send_json_response(catalog, head_only=head_only)
+        return True
+
+    elif path == "/api/tv/acervo":
+        from core.tv.acervo import get_acervo_summary
+        summary = get_acervo_summary()
+        handler.send_json_response(summary, head_only=head_only)
         return True
 
     elif path == "/api/tv/status" or path == "/api/tv/sync-progress":

@@ -13,6 +13,7 @@ from core.config.settings import (
     FAVORITES_FILE,
     HEALTH_CACHE_FILE,
     TV_CATALOG_FILE,
+    TV_ACERVO_FILE,
     CATALOG_SCAN_INTERVAL,
     CATALOG_MAX_WORKERS,
     CACHE_TTL,

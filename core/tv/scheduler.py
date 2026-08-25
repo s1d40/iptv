@@ -1,10 +1,19 @@
 """
-Agendador de Varredura e Construtor do Catálogo Verificado da Nossa TV (8 em 8 horas).
+Scheduler Autônomo e Motor de Sincronização Periódica (8 Horas) para a Nossa TV.
+
+Funcionalidades:
+1. Mantém o Acervo Permanente de streams (nunca descarta links).
+2. Executa a varredura a cada 8 horas (ou no boot se o catálogo estiver desatualizado).
+3. Classifica os canais em Tiers de Confiabilidade:
+   - 🟢 Estáveis (100% Funcionais)
+   - 🟡 Intermitentes (Oscilando / Às vezes funcionam)
+   - 🔴 Inativos / Dormindo (Nunca funcionam / Múltiplas falhas)
+4. Gera o catálogo consolidado da Nossa TV e expõe status e progresso em tempo real.
 """
 
-import os
 import time
 import json
+import os
 import threading
 import concurrent.futures
 from core.config import (
@@ -17,63 +26,85 @@ from core.playlists.fetcher import fetch_playlist_content
 from core.playlists.storage import get_custom_playlists
 from core.health.checker import check_stream_health
 from core.tv.categorizer import clean_channel_name, categorize_channel, CATEGORIES
-from core.tv.deduplicator import group_channels_by_entity
+from core.tv.acervo import (
+    get_acervo,
+    save_acervo,
+    ingest_raw_channels,
+    record_stream_check,
+    get_streams_to_probe,
+    get_acervo_summary,
+    get_curated_catalog
+)
 
 CATALOG_LOCK = threading.Lock()
 TV_CATALOG_CACHE = None
 
 TV_SYNC_STATE = {
     "is_syncing": False,
+    "progress": 0,
+    "current_step": "Aguardando próximo ciclo do scheduler (8h)...",
     "last_sync": 0,
     "next_sync": 0,
-    "progress": 0,
     "total_candidates": 0,
     "checked_count": 0,
     "verified_online": 0,
     "filtered_offline": 0,
-    "current_step": "Aguardando agendamento (8h)"
+    "stable_count": 0,
+    "intermittent_count": 0,
+    "dormant_count": 0,
+    "total_acervo": 0
 }
 
-def get_tv_catalog():
+def get_tv_catalog(tier_filter="stable"):
     """
-    Retorna o catálogo consolidado da Nossa TV.
-    Lê do cache em memória ou do disco (data/tv_catalog.json).
+    Retorna o catálogo da Nossa TV filtrado por tier (padrão: 'stable' - 100% ativos).
     """
     global TV_CATALOG_CACHE
+    
     with CATALOG_LOCK:
-        if TV_CATALOG_CACHE:
+        if TV_CATALOG_CACHE is not None and tier_filter == "stable":
             return TV_CATALOG_CACHE
             
-        if os.path.exists(TV_CATALOG_FILE):
+        if os.path.exists(TV_CATALOG_FILE) and tier_filter == "stable":
             try:
                 with open(TV_CATALOG_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    TV_CATALOG_CACHE = data
-                    return data
+                    if isinstance(data, dict) and "channels" in data:
+                        TV_CATALOG_CACHE = data
+                        return TV_CATALOG_CACHE
             except Exception:
                 pass
                 
+    # Gera catálogo dinamicamente a partir do Acervo Permanente
+    channels = get_curated_catalog(tier_filter=tier_filter)
+    cat_stats = {}
+    for c in channels:
+        cat = c["category"]
+        cat_stats[cat] = cat_stats.get(cat, 0) + 1
+        
+    acervo_summary = get_acervo_summary()
     return {
         "status": "ok",
-        "last_sync": 0,
-        "next_sync": int(time.time() + CATALOG_SCAN_INTERVAL),
+        "tier_filter": tier_filter,
+        "last_sync": TV_SYNC_STATE["last_sync"] or int(time.time()),
+        "next_sync": TV_SYNC_STATE["next_sync"] or int(time.time() + CATALOG_SCAN_INTERVAL),
+        "acervo_stats": acervo_summary,
         "stats": {
-            "total_scanned": 0,
-            "verified_online": 0,
-            "filtered_offline": 0,
-            "categories": {}
+            "total_channels": len(channels),
+            "categories": cat_stats
         },
-        "categories": CATEGORIES,
-        "channels": []
+        "categories": [cat for cat in CATEGORIES if cat in cat_stats],
+        "channels": channels
     }
 
 def get_tv_status():
     """
-    Retorna o status atual do scheduler e progresso da varredura.
+    Retorna o status atual do scheduler, estatísticas do acervo e progresso da varredura.
     """
-    catalog = get_tv_catalog()
+    catalog = get_tv_catalog(tier_filter="stable")
     last_sync = TV_SYNC_STATE["last_sync"] or catalog.get("last_sync", 0)
     next_sync = TV_SYNC_STATE["next_sync"] or catalog.get("next_sync", int(time.time() + CATALOG_SCAN_INTERVAL))
+    acervo_summary = get_acervo_summary()
     
     return {
         "status": "ok",
@@ -82,23 +113,28 @@ def get_tv_status():
         "current_step": TV_SYNC_STATE["current_step"],
         "last_sync": last_sync,
         "next_sync": next_sync,
+        "acervo": acervo_summary,
         "stats": {
-            "total_candidates": TV_SYNC_STATE["total_candidates"] or catalog.get("stats", {}).get("total_scanned", 0),
+            "total_candidates": TV_SYNC_STATE["total_candidates"] or catalog.get("stats", {}).get("total_channels", 0),
             "checked_count": TV_SYNC_STATE["checked_count"],
-            "verified_online": TV_SYNC_STATE["verified_online"] or catalog.get("stats", {}).get("verified_online", 0),
-            "filtered_offline": TV_SYNC_STATE["filtered_offline"] or catalog.get("stats", {}).get("filtered_offline", 0)
+            "verified_online": TV_SYNC_STATE["verified_online"] or acervo_summary.get("stable", 0),
+            "filtered_offline": TV_SYNC_STATE["filtered_offline"] or acervo_summary.get("dormant", 0),
+            "stable": acervo_summary.get("stable", 0),
+            "intermittent": acervo_summary.get("intermittent", 0),
+            "dormant": acervo_summary.get("dormant", 0),
+            "total_streams": acervo_summary.get("total_streams", 0)
         }
     }
 
 def run_tv_catalog_sync(force=False):
     """
-    Executa o pipeline completo de sincronização da Nossa TV:
-    1. Baixa todas as listas ativas (padrão + customizadas).
-    2. Agrega, limpa títulos e categoriza canais.
-    3. Deduplica canais repetidos.
-    4. Testa saúde real (concorrente com 25 workers).
-    5. Descarta canais offline e seleciona a melhor fonte funcional.
-    6. Salva e atualiza o catálogo verificado.
+    Executa o pipeline autônomo da Nossa TV:
+    1. Baixa todas as listas de origem (padrão + customizadas).
+    2. Ingesta todos os streams no Acervo Permanente (nunca exclui).
+    3. Seleciona streams para teste (100% estáveis/intermitentes/novos + amostragem inativa).
+    4. Testa conectividade concorrente (40 workers).
+    5. Atualiza histórico, uptime e Tiers de confiabilidade no acervo.
+    6. Consolida e exporta o catálogo verificado da Nossa TV.
     """
     global TV_CATALOG_CACHE
     
@@ -110,41 +146,30 @@ def run_tv_catalog_sync(force=False):
     TV_SYNC_STATE["checked_count"] = 0
     TV_SYNC_STATE["verified_online"] = 0
     TV_SYNC_STATE["filtered_offline"] = 0
-    TV_SYNC_STATE["current_step"] = "Baixando e analisando todas as listas de canais..."
+    TV_SYNC_STATE["current_step"] = "Coletando e catalogando listas no acervo permanente..."
     
     start_time = time.time()
     
     try:
-        # 1. Coletar todas as listas disponíveis
+        # 1. Coletar e Ingestar todas as listas disponíveis no Acervo Permanente
         all_playlists = list(DEFAULT_PLAYLISTS)
         customs = get_custom_playlists()
         all_playlists.extend(customs)
         
-        raw_channels = []
         for pl in all_playlists:
             try:
                 chs = fetch_playlist_content(pl["url"], force_refresh=force)
-                for ch in chs:
-                    clean_name, res = clean_channel_name(ch.get("name", ""))
-                    cat = categorize_channel(clean_name, ch.get("category", ""), ch.get("url", ""))
-                    raw_channels.append({
-                        "name": clean_name,
-                        "raw_name": ch.get("name", ""),
-                        "url": ch.get("url", ""),
-                        "logo": ch.get("logo", ""),
-                        "category": cat,
-                        "resolution": res or ch.get("resolution", "")
-                    })
+                ingest_raw_channels(chs, playlist_id=pl.get("id", "default"))
             except Exception as e:
                 print(f"[Nossa TV Sync] Erro ao carregar {pl.get('name')}: {e}")
                 
         TV_SYNC_STATE["progress"] = 20
-        TV_SYNC_STATE["current_step"] = "Deduplicando e agrupando canais..."
+        TV_SYNC_STATE["current_step"] = "Selecionando streams por nível de confiabilidade (Tiers)..."
         
-        # 2. Deduplicação inteligente
-        unique_entities = group_channels_by_entity(raw_channels)
+        # 2. Obter lista de streams prioritários para testar
+        streams_to_test = get_streams_to_probe(max_dormant_probes=300)
         
-        # Prioriza canais ao vivo (Abertos, Esportes, Notícias, Infantil) antes de filmes VOD gigantescos
+        # Priorizar canais ao vivo (Abertos, Esportes, Notícias, Infantil)
         priority_weights = {
             "📺 Canais Abertos": 1,
             "⚽ Esportes": 2,
@@ -156,98 +181,95 @@ def run_tv_catalog_sync(force=False):
             "🎵 Música & Rádios": 8,
             "🌍 Lusofonia & Internacional": 9
         }
-        unique_entities.sort(key=lambda e: priority_weights.get(e.get("category", ""), 50))
-
-        total_entities = len(unique_entities)
-        TV_SYNC_STATE["total_candidates"] = total_entities
-        TV_SYNC_STATE["current_step"] = f"Testando conexões de {total_entities} canais em tempo real..."
+        streams_to_test.sort(key=lambda s: priority_weights.get(s.get("category", ""), 50))
+        
+        total_targets = len(streams_to_test)
+        TV_SYNC_STATE["total_candidates"] = total_targets
+        TV_SYNC_STATE["current_step"] = f"Testando conexões de {total_targets} streams em tempo real..."
         
         # 3. Teste de saúde concorrente
-        verified_channels = []
         checked = 0
         last_flush_count = 0
         
-        def test_entity(entity):
-            # Testa fontes da entidade até achar uma ativa de alta qualidade
-            sources = entity.get("sources", [])
-            for src in sources:
-                url = src.get("url")
-                if not url:
-                    continue
-                health = check_stream_health(url, timeout=2.5)
-                if health.get("status") in ["online", "slow"]:
-                    return {
-                        "id": entity["id"],
-                        "name": entity["name"],
-                        "category": entity["category"],
-                        "url": url,
-                        "logo": entity["logo"] or src.get("logo", ""),
-                        "resolution": src.get("resolution") or entity.get("resolution") or "HD",
-                        "status": health.get("status"),
-                        "latency_ms": health.get("latency_ms", 999),
-                        "last_checked": health.get("last_checked", int(time.time()))
-                    }
-            return None
+        def probe_stream(stream):
+            url = stream.get("url")
+            if not url:
+                return stream, False, 0
+            health = check_stream_health(url, timeout=2.5)
+            is_online = health.get("status") in ["online", "slow"]
+            lat = health.get("latency_ms", 999) if is_online else 9999
+            return stream, is_online, lat
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=CATALOG_MAX_WORKERS) as executor:
-            future_to_entity = {executor.submit(test_entity, ent): ent for ent in unique_entities}
-            for future in concurrent.futures.as_completed(future_to_entity):
+            future_to_stream = {executor.submit(probe_stream, s): s for s in streams_to_test}
+            for future in concurrent.futures.as_completed(future_to_stream):
                 try:
-                    res = future.result()
+                    s_data, is_on, lat = future.result()
                     checked += 1
                     TV_SYNC_STATE["checked_count"] = checked
                     
-                    if res:
-                        verified_channels.append(res)
+                    # Atualiza o registro permanente no Acervo
+                    record_stream_check(s_data["url"], is_on, latency_ms=lat)
+                    
+                    if is_on:
                         TV_SYNC_STATE["verified_online"] += 1
                     else:
                         TV_SYNC_STATE["filtered_offline"] += 1
                         
                     # Progresso escala de 20% a 95%
-                    TV_SYNC_STATE["progress"] = 20 + round((checked / total_entities) * 75) if total_entities > 0 else 95
+                    TV_SYNC_STATE["progress"] = 20 + round((checked / total_targets) * 75) if total_targets > 0 else 95
 
-                    # Salva incrementalmente a cada 30 novos canais verificados para alimentar o frontend imediatamente
-                    if len(verified_channels) - last_flush_count >= 30:
-                        last_flush_count = len(verified_channels)
+                    # Salva incrementalmente a cada 40 checagens para manter a interface atualizada
+                    if checked - last_flush_count >= 40:
+                        last_flush_count = checked
+                        save_acervo()
+                        
+                        # Atualiza cache em memória para a Nossa TV
+                        active_chs = get_curated_catalog(tier_filter="stable")
                         cat_stats_temp = {}
-                        for c in verified_channels:
+                        for c in active_chs:
                             cat = c["category"]
                             cat_stats_temp[cat] = cat_stats_temp.get(cat, 0) + 1
-                        
+                            
                         temp_catalog = {
                             "status": "ok",
                             "last_sync": int(time.time()),
                             "next_sync": int(time.time()) + CATALOG_SCAN_INTERVAL,
                             "scan_duration_secs": round(time.time() - start_time, 1),
+                            "acervo_stats": get_acervo_summary(),
                             "stats": {
-                                "total_scanned": total_entities,
-                                "verified_online": len(verified_channels),
-                                "filtered_offline": checked - len(verified_channels),
+                                "total_scanned": checked,
+                                "verified_online": len(active_chs),
                                 "categories": cat_stats_temp
                             },
                             "categories": [cat for cat in CATEGORIES if cat in cat_stats_temp],
-                            "channels": list(verified_channels)
+                            "channels": active_chs
                         }
                         with CATALOG_LOCK:
                             TV_CATALOG_CACHE = temp_catalog
                 except Exception:
                     pass
                     
-        TV_SYNC_STATE["current_step"] = "Consolidando e salvando catálogo da Nossa TV..."
+        TV_SYNC_STATE["current_step"] = "Consolidando e salvando acervo e catálogo da Nossa TV..."
         TV_SYNC_STATE["progress"] = 98
         
-        # 4. Ordenação e agrupamento final
-        # Ordena por: Categoria oficial -> Latência (ping mais rápido) -> Nome
+        # 4. Salvar Acervo Permanente no disco
+        save_acervo()
+        acervo_stats = get_acervo_summary()
+        
+        # 5. Gerar catálogo estável verificado
+        stable_channels = get_curated_catalog(tier_filter="stable")
+        
+        # Ordenação por: Categoria oficial -> Latência -> Nome
         category_order = {cat: idx for idx, cat in enumerate(CATEGORIES)}
-        verified_channels.sort(key=lambda c: (
+        stable_channels.sort(key=lambda c: (
             category_order.get(c["category"], 99),
             c.get("latency_ms", 9999),
             c["name"].lower()
         ))
         
-        # Contagem por categoria
         cat_stats = {}
-        for c in verified_channels:
+        for c in stable_channels:
             cat = c["category"]
             cat_stats[cat] = cat_stats.get(cat, 0) + 1
             
@@ -259,17 +281,17 @@ def run_tv_catalog_sync(force=False):
             "last_sync": sync_now,
             "next_sync": next_sync,
             "scan_duration_secs": round(time.time() - start_time, 1),
+            "acervo_stats": acervo_stats,
             "stats": {
-                "total_scanned": total_entities,
-                "verified_online": len(verified_channels),
-                "filtered_offline": total_entities - len(verified_channels),
+                "total_scanned": total_targets,
+                "verified_online": len(stable_channels),
                 "categories": cat_stats
             },
             "categories": [cat for cat in CATEGORIES if cat in cat_stats],
-            "channels": verified_channels
+            "channels": stable_channels
         }
         
-        # Salva atomicamente no disco
+        # Salva atomicamente o catálogo no disco
         with CATALOG_LOCK:
             with open(TV_CATALOG_FILE, "w", encoding="utf-8") as f:
                 json.dump(final_catalog, f, ensure_ascii=False, indent=2)
@@ -278,9 +300,9 @@ def run_tv_catalog_sync(force=False):
         TV_SYNC_STATE["last_sync"] = sync_now
         TV_SYNC_STATE["next_sync"] = next_sync
         TV_SYNC_STATE["progress"] = 100
-        TV_SYNC_STATE["current_step"] = f"Concluído! {len(verified_channels)} canais ativos disponíveis."
+        TV_SYNC_STATE["current_step"] = f"Concluído! {len(stable_channels)} canais ativos disponíveis de {acervo_stats.get('total_streams', 0)} no acervo."
         
-        print(f"[Nossa TV Scheduler] ✅ Catálogo atualizado com sucesso: {len(verified_channels)} canais online de {total_entities} testados.")
+        print(f"[Nossa TV Scheduler] ✅ Sincronização concluída: {len(stable_channels)} canais estáveis ativos de {acervo_stats.get('total_streams', 0)} streams arquivados.")
         return True
     except Exception as e:
         print(f"[Nossa TV Sync Error] {e}")
@@ -305,13 +327,12 @@ def tv_scheduler_loop():
     # Espera 2 segundos após boot do servidor para iniciar o loop
     time.sleep(2.0)
     
-    # 1. Checa se o catálogo atual já existe e é recente (< 8 horas)
-    catalog = get_tv_catalog()
+    catalog = get_tv_catalog(tier_filter="stable")
     last_sync = catalog.get("last_sync", 0)
     now = int(time.time())
     
     if last_sync == 0 or (now - last_sync) > CATALOG_SCAN_INTERVAL:
-        print("[Nossa TV Scheduler] 🚀 Catálogo não encontrado ou expirado. Iniciando primeira sincronização em background...")
+        print("[Nossa TV Scheduler] 🚀 Acervo desatualizado ou inicial. Iniciando sincronização em background...")
         trigger_tv_sync(force=False)
     else:
         print(f"[Nossa TV Scheduler] 🟢 Catálogo verificado ativo com {len(catalog.get('channels', []))} canais. Próximo scan em {round((last_sync + CATALOG_SCAN_INTERVAL - now) / 3600, 1)}h.")
@@ -321,11 +342,11 @@ def tv_scheduler_loop():
             # Dorme 1 minuto entre verificações de tempo
             time.sleep(60)
             now = int(time.time())
-            catalog = get_tv_catalog()
+            catalog = get_tv_catalog(tier_filter="stable")
             last_sync = catalog.get("last_sync", 0)
             
             if (now - last_sync) >= CATALOG_SCAN_INTERVAL:
-                print("[Nossa TV Scheduler] ⏰ Ciclo de 8 horas atingido. Acordando scheduler para varredura automática de canais...")
+                print("[Nossa TV Scheduler] ⏰ Ciclo de 8 horas atingido. Acordando scheduler para varredura de canais...")
                 run_tv_catalog_sync(force=True)
         except Exception as e:
             print(f"[Nossa TV Scheduler Exception] {e}")

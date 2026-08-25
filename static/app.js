@@ -6,6 +6,7 @@
 // Estado Global da Aplicação
 const state = {
   mode: 'nossa_tv', // 'nossa_tv' | 'playlist' | 'favorites'
+  activeTier: 'stable', // 'stable' | 'intermittent' | 'dormant' | 'all'
   tvCatalog: null,
   tvStatus: null,
   isTvSyncing: false,
@@ -138,13 +139,22 @@ const elements = {
   sidebarNossaTvItem: document.getElementById('sidebarNossaTvItem'),
   sidebarTvOnlineCount: document.getElementById('sidebarTvOnlineCount'),
 
-  // Scheduler Banner
+  // Scheduler Banner & Acervo Pills
   tvSchedulerBanner: document.getElementById('tvSchedulerBanner'),
   bannerTitle: document.getElementById('bannerTitle'),
   tvOnlineBadge: document.getElementById('tvOnlineBadge'),
   tvSyncMetaText: document.getElementById('tvSyncMetaText'),
+  acervoStatsStrip: document.getElementById('acervoStatsStrip'),
+  acervoTotalPill: document.getElementById('acervoTotalPill'),
+  acervoStablePill: document.getElementById('acervoStablePill'),
+  acervoIntermittentPill: document.getElementById('acervoIntermittentPill'),
+  acervoDormantPill: document.getElementById('acervoDormantPill'),
   triggerTvSyncBtn: document.getElementById('triggerTvSyncBtn'),
   syncBtnLabel: document.getElementById('syncBtnLabel'),
+
+  // Tier Filter Row & Chips
+  tierFilterRow: document.getElementById('tierFilterRow'),
+  tierChips: document.getElementById('tierChips'),
 
   // Sincronização Progress Bar
   tvSyncProgressContainer: document.getElementById('tvSyncProgressContainer'),
@@ -248,9 +258,16 @@ function normalizeText(str) {
 // NOSSA TV - CATÁLOGO INTELIGENTE E SINCRONIZAÇÃO AUTOMÁTICA (8 HORAS)
 // =========================================================================
 
-async function loadTvCatalog(autoPlayFirst = false) {
+// =========================================================================
+// NOSSA TV - CATÁLOGO INTELIGENTE E SINCRONIZAÇÃO AUTOMÁTICA (8 HORAS)
+// =========================================================================
+
+async function loadTvCatalog(autoPlayFirst = false, tier = null) {
   try {
-    const res = await fetch('/api/tv/catalog');
+    const selectedTier = tier || state.activeTier || 'stable';
+    state.activeTier = selectedTier;
+
+    const res = await fetch(`/api/tv/catalog?tier=${selectedTier}`);
     const data = await res.json();
     if (data.status === 'ok') {
       state.tvCatalog = data;
@@ -262,9 +279,30 @@ async function loadTvCatalog(autoPlayFirst = false) {
         elements.tvOnlineBadge.textContent = `${count} Ativos`;
       }
 
+      // Atualizar contadores do Acervo Permanente
+      const acervo = data.acervo_stats || {};
+      if (elements.acervoTotalPill) {
+        elements.acervoTotalPill.textContent = `📁 ${acervo.total_streams || 0} no Acervo`;
+      }
+      if (elements.acervoStablePill) {
+        elements.acervoStablePill.textContent = `🟢 ${acervo.stable || 0} Estáveis`;
+      }
+      if (elements.acervoIntermittentPill) {
+        elements.acervoIntermittentPill.textContent = `🟡 ${acervo.intermittent || 0} Intermitentes`;
+      }
+      if (elements.acervoDormantPill) {
+        elements.acervoDormantPill.textContent = `🔴 ${acervo.dormant || 0} Inativos`;
+      }
+
       if (state.mode === 'nossa_tv') {
         state.channels = data.channels || [];
-        elements.currentPlaylistTitle.textContent = '🌟 Nossa TV';
+        const tierNames = {
+          stable: '🌟 Nossa TV (Estáveis 100%)',
+          intermittent: '⚡ Nossa TV (Intermitentes)',
+          dormant: '💤 Nossa TV (Inativos)',
+          all: '🌐 Nossa TV (Acervo Completo)'
+        };
+        elements.currentPlaylistTitle.textContent = tierNames[selectedTier] || '🌟 Nossa TV';
         buildCategoryControls(data.categories);
         updateHealthStatsBadge();
         applyFilters();
@@ -297,6 +335,21 @@ function updateTvSchedulerBanner(statusData) {
   const lastSync = statusData.last_sync || 0;
   const nextSync = statusData.next_sync || (now + 28800);
   const isSyncing = statusData.is_syncing || false;
+
+  // Atualiza pílulas do acervo se disponíveis
+  const acervo = statusData.acervo || statusData.stats || {};
+  if (elements.acervoTotalPill && (acervo.total_streams || acervo.total_candidates)) {
+    elements.acervoTotalPill.textContent = `📁 ${acervo.total_streams || acervo.total_candidates || 0} no Acervo`;
+  }
+  if (elements.acervoStablePill && acervo.stable !== undefined) {
+    elements.acervoStablePill.textContent = `🟢 ${acervo.stable} Estáveis`;
+  }
+  if (elements.acervoIntermittentPill && acervo.intermittent !== undefined) {
+    elements.acervoIntermittentPill.textContent = `🟡 ${acervo.intermittent} Intermitentes`;
+  }
+  if (elements.acervoDormantPill && acervo.dormant !== undefined) {
+    elements.acervoDormantPill.textContent = `🔴 ${acervo.dormant} Inativos`;
+  }
 
   if (isSyncing) {
     elements.tvSyncMetaText.textContent = `⚡ Varredura em andamento: ${statusData.current_step || 'Testando streams...'}`;
@@ -355,7 +408,7 @@ function updateTvSchedulerBanner(statusData) {
 async function triggerTvSync() {
   if (state.isTvSyncing) return;
   state.isTvSyncing = true;
-  showToast('🔄 Iniciando varredura e limpeza completa dos canais...');
+  showToast('🔄 Iniciando varredura no acervo e atualização de canais...');
   
   if (elements.triggerTvSyncBtn) {
     elements.triggerTvSyncBtn.classList.add('syncing');
@@ -392,8 +445,8 @@ function pollTvSyncProgress() {
           clearInterval(state.tvSyncInterval);
           state.tvSyncInterval = null;
           state.isTvSyncing = false;
-          await loadTvCatalog();
-          showToast(`✅ Nossa TV atualizada com ${data.stats?.verified_online || 0} canais 100% ativos!`);
+          await loadTvCatalog(false, state.activeTier);
+          showToast(`✅ Nossa TV atualizada com ${data.stats?.verified_online || data.stats?.stable || 0} canais 100% ativos!`);
         }
       }
     } catch (e) {
@@ -417,20 +470,12 @@ function showNossaTv() {
   if (elements.viewNossaTvBtn) elements.viewNossaTvBtn.classList.add('primary');
   if (elements.viewFavoritesBtn) elements.viewFavoritesBtn.classList.remove('primary');
   if (elements.tvSchedulerBanner) elements.tvSchedulerBanner.style.display = 'flex';
+  if (elements.tierFilterRow) elements.tierFilterRow.style.display = 'flex';
 
   const navItems = elements.playlistNav.querySelectorAll('.playlist-nav-item');
   navItems.forEach(item => item.classList.remove('active'));
 
-  elements.currentPlaylistTitle.textContent = '🌟 Nossa TV';
-  
-  if (state.tvCatalog && state.tvCatalog.channels && state.tvCatalog.channels.length > 0) {
-    state.channels = state.tvCatalog.channels;
-    buildCategoryControls(state.tvCatalog.categories);
-    updateHealthStatsBadge();
-    applyFilters();
-  } else {
-    loadTvCatalog(true);
-  }
+  loadTvCatalog(false, state.activeTier || 'stable');
 }
 
 // Inicialização Principal
@@ -564,6 +609,18 @@ function initEventListeners() {
       state.activeCategory = e.target.value;
       updatePillsActiveState();
       applyFilters();
+    });
+  }
+
+  // Filtros de Nível de Confiabilidade (Tiers do Acervo)
+  if (elements.tierChips) {
+    elements.tierChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip-tier-btn');
+      if (!btn) return;
+      elements.tierChips.querySelectorAll('.chip-tier-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.activeTier = btn.getAttribute('data-tier') || 'stable';
+      loadTvCatalog(false, state.activeTier);
     });
   }
 
@@ -1017,6 +1074,7 @@ async function selectPlaylist(playlistId, forceRefresh = false) {
   if (elements.viewNossaTvBtn) elements.viewNossaTvBtn.classList.remove('primary');
   if (elements.viewFavoritesBtn) elements.viewFavoritesBtn.classList.remove('primary');
   if (elements.tvSchedulerBanner) elements.tvSchedulerBanner.style.display = 'none';
+  if (elements.tierFilterRow) elements.tierFilterRow.style.display = 'none';
 
   renderSidebarNav();
 
@@ -1231,6 +1289,20 @@ function loadMoreChannels() {
       }
     }
 
+    let tierBadgeHtml = '';
+    if (channel.tier === 'stable') {
+      tierBadgeHtml = `<span class="badge-tier-pill stable" title="Canal Estável (${channel.uptime_pct || 100}% uptime)">🟢 Estável</span>`;
+    } else if (channel.tier === 'intermittent') {
+      tierBadgeHtml = `<span class="badge-tier-pill intermittent" title="Canal Intermitente / Oscilante">🟡 Intermitente</span>`;
+    } else if (channel.tier === 'dormant') {
+      tierBadgeHtml = `<span class="badge-tier-pill dormant" title="Canal Inativo">🔴 Inativo</span>`;
+    }
+
+    let sourcesBadgeHtml = '';
+    if (channel.sources_count && channel.sources_count > 1) {
+      sourcesBadgeHtml = `<span class="count-pill" style="font-size:0.65rem; background:rgba(56,189,248,0.12); color:#38bdf8; border-color:rgba(56,189,248,0.3);" title="${channel.sources_count} fontes redundantes no acervo">🔗 ${channel.sources_count} fontes</span>`;
+    }
+
     card.className = `channel-card ${isActive ? 'active' : ''} ${health && health.status === 'offline' ? 'card-offline' : ''}`;
     card.innerHTML = `
       <div class="channel-card-top">
@@ -1247,6 +1319,8 @@ function loadMoreChannels() {
         <div class="channel-card-meta">
           <span class="channel-card-cat">${channel.category || 'Geral'}</span>
           ${channel.resolution ? `<span class="channel-card-res">${channel.resolution}</span>` : ''}
+          ${tierBadgeHtml}
+          ${sourcesBadgeHtml}
           ${healthBadgeHtml}
         </div>
       </div>
@@ -1552,6 +1626,21 @@ function playWithMpegts(channel) {
   }
 }
 
+function tryBackupStream(channel) {
+  if (channel && channel.backup_urls && channel.backup_urls.length > 0) {
+    if (!channel._tried_backups) channel._tried_backups = [];
+    channel._tried_backups.push(channel.url);
+    const nextUrl = channel.backup_urls.find(u => !channel._tried_backups.includes(u));
+    if (nextUrl) {
+      showToast(`🔄 Alternando para stream reserva do acervo (${channel.name})...`);
+      const backupChannel = { ...channel, url: nextUrl };
+      playChannel(backupChannel);
+      return true;
+    }
+  }
+  return false;
+}
+
 async function playWithTranscoder(channel) {
   setEngineBadge('Transcoder FFmpeg', '🔄');
   elements.statusOverlay.style.display = 'flex';
@@ -1594,6 +1683,7 @@ async function playWithTranscoder(channel) {
             } else if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
               hls.startLoad();
             } else {
+              if (tryBackupStream(channel)) return;
               elements.statusOverlay.style.display = 'flex';
               elements.statusMessage.textContent = '⚠️ Stream indisponível na fonte transmissora.';
               elements.fallbackActions.style.display = 'flex';
@@ -1608,6 +1698,7 @@ async function playWithTranscoder(channel) {
       throw new Error(data.message || 'Erro ao gerar stream');
     }
   } catch (err) {
+    if (tryBackupStream(channel)) return;
     elements.statusOverlay.style.display = 'flex';
     elements.statusMessage.textContent = '⚠️ Não foi possível reproduzir este canal no momento.';
     elements.fallbackActions.style.display = 'flex';
@@ -1727,6 +1818,7 @@ function showFavoritesList() {
   if (elements.viewNossaTvBtn) elements.viewNossaTvBtn.classList.remove('primary');
   if (elements.viewFavoritesBtn) elements.viewFavoritesBtn.classList.add('primary');
   if (elements.tvSchedulerBanner) elements.tvSchedulerBanner.style.display = 'none';
+  if (elements.tierFilterRow) elements.tierFilterRow.style.display = 'none';
 
   const navItems = elements.playlistNav.querySelectorAll('.playlist-nav-item');
   navItems.forEach(item => item.classList.remove('active'));
