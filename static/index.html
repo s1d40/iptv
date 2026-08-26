@@ -81,6 +81,11 @@
           <button id="logoutBtn" class="logout-btn" title="Encerrar Sessão">Sair</button>
         </div>
 
+        <button id="shortcutsBtn" class="action-btn" style="background: rgba(255, 255, 255, 0.05);" title="Atalhos de Teclado (?)">
+          <span class="icon">⌨️</span>
+          <span class="btn-label">Atalhos</span>
+        </button>
+
         <button id="addPlaylistBtn" class="action-btn" title="Adicionar lista M3U personalizada">
           <span class="icon">➕</span>
           <span class="btn-label">Adicionar Lista</span>
@@ -138,10 +143,22 @@
             <span class="hero-icon">🍿</span>
             <div class="hero-text">
               <strong>Cinema VOD</strong>
-              <small id="sidebarVodCount">TMDB + VidSrc / Multi-Embed</small>
+              <small id="sidebarVodCount">TMDB + Multi-Servidores</small>
             </div>
           </div>
-          <span class="badge-active-purple" style="font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 700;">ON-DEMAND</span>
+          <span class="badge-active-purple" style="font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 700;">VOD</span>
+        </div>
+
+        <!-- Seção Hero: Histórico / Recentes -->
+        <div class="sidebar-hero-item recents-hero-item" id="sidebarRecentsItem" style="margin-top: 6px; cursor: pointer;">
+          <div class="hero-item-content">
+            <span class="hero-icon">🕒</span>
+            <div class="hero-text">
+              <strong>Recentes</strong>
+              <small id="sidebarRecentsCount">Continuar assistindo</small>
+            </div>
+          </div>
+          <span class="badge-active-cyan" style="font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); font-weight: 700;">HISTÓRICO</span>
         </div>
 
         <div class="sidebar-section-title">
@@ -362,6 +379,12 @@
                 <span>Tela Cheia</span>
               </button>
 
+              <!-- Feedback Visual OSD (Volume / Seek / Status HUD) -->
+              <div id="playerOsdNotification" class="player-osd-hud" style="display: none;">
+                <span id="playerOsdIcon" class="osd-icon">🔊</span>
+                <span id="playerOsdText" class="osd-text">Volume: 80%</span>
+              </div>
+
               <!-- Placeholder de Início -->
               <div id="emptyPlayerPlaceholder" class="empty-player-placeholder">
                 <div class="empty-icon">📺</div>
@@ -570,6 +593,118 @@
       </form>
     </div>
   </div>
+
+  <!-- Modal de Atalhos de Teclado -->
+  <div id="shortcutsModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card shortcuts-modal-card">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 1.4rem;">⌨️</span>
+          <h3>Atalhos de Teclado</h3>
+        </div>
+        <button id="closeShortcutsBtn" class="close-btn">&times;</button>
+      </div>
+      <div class="modal-body shortcuts-modal-body">
+        <div class="shortcut-grid">
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>Espaço</kbd> ou <kbd>K</kbd></div>
+            <span class="shortcut-desc">Reproduzir / Pausar</span>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>F</kbd></div>
+            <span class="shortcut-desc">Tela Cheia Nativa</span>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>M</kbd></div>
+            <span class="shortcut-desc">Ativar / Desativar Mudo</span>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>↑</kbd> / <kbd>↓</kbd></div>
+            <span class="shortcut-desc">Ajustar Volume (±5%)</span>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>←</kbd> / <kbd>→</kbd></div>
+            <span class="shortcut-desc">Voltar / Avançar 10s</span>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>[</kbd> / <kbd>]</kbd></div>
+            <span class="shortcut-desc">Canal Anterior / Próximo</span>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>/</kbd></div>
+            <span class="shortcut-desc">Focar na Caixa de Busca</span>
+          </div>
+          <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>?</kbd></div>
+            <span class="shortcut-desc">Abrir este Guia de Atalhos</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="closeShortcutsFooterBtn" class="btn-primary">Entendido</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Detalhes do Cinema VOD -->
+  <div id="vodDetailsModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card vod-details-card">
+      <div class="vod-details-hero" id="vodDetailsHero">
+        <button id="closeVodDetailsBtn" class="close-btn vod-close-btn">&times;</button>
+        <div class="vod-details-hero-overlay"></div>
+        <div class="vod-details-hero-content">
+          <img id="vodDetailsPoster" src="" alt="" class="vod-details-poster">
+          <div class="vod-details-hero-info">
+            <div class="vod-details-badges">
+              <span id="vodDetailsTypeBadge" class="badge-active-purple">FILME</span>
+              <span id="vodDetailsYear" class="badge-year">2026</span>
+              <span id="vodDetailsRating" class="badge-rating">⭐ 8.5</span>
+            </div>
+            <h2 id="vodDetailsTitle" class="vod-details-title">Título do Filme</h2>
+            <div id="vodDetailsGenres" class="vod-details-genres">Ação • Ficção • Aventura</div>
+            <div class="vod-details-actions">
+              <button id="vodDetailsPlayBtn" class="btn-play-hero">
+                <span class="icon">▶</span>
+                <span>Assistir Agora</span>
+              </button>
+              <button id="vodDetailsFavBtn" class="btn-fav-hero">
+                <span class="icon">⭐</span>
+                <span>Favoritar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-body vod-details-body">
+        <h4>Sinopse Oficial</h4>
+        <p id="vodDetailsOverview" class="vod-details-overview">Carregando sinopse...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barra de Navegação Inferior para Smartphones (< 768px) -->
+  <nav id="mobileBottomNav" class="mobile-bottom-nav">
+    <button class="mobile-nav-item active" data-target="tv">
+      <span class="nav-icon">📺</span>
+      <span class="nav-label">Nossa TV</span>
+    </button>
+    <button class="mobile-nav-item" data-target="vod">
+      <span class="nav-icon">🍿</span>
+      <span class="nav-label">Cinema</span>
+    </button>
+    <button class="mobile-nav-item" data-target="favorites">
+      <span class="nav-icon">⭐</span>
+      <span class="nav-label">Favoritos</span>
+    </button>
+    <button class="mobile-nav-item" data-target="recents">
+      <span class="nav-icon">🕒</span>
+      <span class="nav-label">Recentes</span>
+    </button>
+    <button class="mobile-nav-item" data-target="search">
+      <span class="nav-icon">🔍</span>
+      <span class="nav-label">Buscar</span>
+    </button>
+  </nav>
 
   <!-- Toast Notification -->
   <div id="toastNotification" class="toast" style="display: none;"></div>

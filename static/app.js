@@ -34,6 +34,7 @@ const state = {
   searchDebounceTimer: null,
   hideOffline: true,
   isFavoritesMode: false,
+  recents: [],
   viewMode: 'grid', // 'grid' | 'list'
   layoutMode: localStorage.getItem('iptv_layout') || 'split', // 'split' | 'top'
   cardSize: localStorage.getItem('iptv_card_size') || 'med', // 'small' | 'med' | 'large'
@@ -290,6 +291,29 @@ const elements = {
   cancelModalBtn: document.getElementById('cancelModalBtn'),
   addPlaylistForm: document.getElementById('addPlaylistForm'),
   
+  sidebarRecentsItem: document.getElementById('sidebarRecentsItem'),
+  sidebarRecentsCount: document.getElementById('sidebarRecentsCount'),
+  shortcutsBtn: document.getElementById('shortcutsBtn'),
+  shortcutsModal: document.getElementById('shortcutsModal'),
+  closeShortcutsBtn: document.getElementById('closeShortcutsBtn'),
+  closeShortcutsFooterBtn: document.getElementById('closeShortcutsFooterBtn'),
+  playerOsdNotification: document.getElementById('playerOsdNotification'),
+  playerOsdIcon: document.getElementById('playerOsdIcon'),
+  playerOsdText: document.getElementById('playerOsdText'),
+  vodDetailsModal: document.getElementById('vodDetailsModal'),
+  closeVodDetailsBtn: document.getElementById('closeVodDetailsBtn'),
+  vodDetailsHero: document.getElementById('vodDetailsHero'),
+  vodDetailsPoster: document.getElementById('vodDetailsPoster'),
+  vodDetailsTypeBadge: document.getElementById('vodDetailsTypeBadge'),
+  vodDetailsYear: document.getElementById('vodDetailsYear'),
+  vodDetailsRating: document.getElementById('vodDetailsRating'),
+  vodDetailsTitle: document.getElementById('vodDetailsTitle'),
+  vodDetailsGenres: document.getElementById('vodDetailsGenres'),
+  vodDetailsOverview: document.getElementById('vodDetailsOverview'),
+  vodDetailsPlayBtn: document.getElementById('vodDetailsPlayBtn'),
+  vodDetailsFavBtn: document.getElementById('vodDetailsFavBtn'),
+  mobileBottomNav: document.getElementById('mobileBottomNav'),
+  
   toast: document.getElementById('toastNotification')
 };
 
@@ -405,6 +429,7 @@ function playVodItem(item) {
   state.activeChannel = item;
   stopCurrentPlayer();
   updateChannelHeader(item);
+  saveToRecents(item);
 
   if (elements.emptyPlaceholder) elements.emptyPlaceholder.style.display = 'none';
   if (elements.statusOverlay) elements.statusOverlay.style.display = 'none';
@@ -834,6 +859,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     elements.playerBufferSelect.value = state.selectedBuffer;
   }
   initEventListeners();
+  loadRecents();
+  initKeyboardShortcuts();
   startBufferMonitoring();
 
   const isAuthed = await checkAuth();
@@ -1286,6 +1313,11 @@ function initEventListeners() {
       toggleFavorite(channel);
       return;
     }
+    if (e.target.closest('.btn-card-info')) {
+      e.stopPropagation();
+      openVodDetails(channel);
+      return;
+    }
     if (e.target.closest('.btn-card-mpv')) {
       e.stopPropagation();
       launchMpv(channel);
@@ -1404,6 +1436,52 @@ function initEventListeners() {
   elements.cancelModalBtn.addEventListener('click', () => {
     elements.addModal.style.display = 'none';
   });
+
+  // Histórico / Recentes
+  if (elements.sidebarRecentsItem) {
+    elements.sidebarRecentsItem.addEventListener('click', showRecentsList);
+  }
+
+  // Atalhos de Teclado Modal
+  if (elements.shortcutsBtn) {
+    elements.shortcutsBtn.addEventListener('click', openShortcutsModal);
+  }
+  if (elements.closeShortcutsBtn) {
+    elements.closeShortcutsBtn.addEventListener('click', () => {
+      if (elements.shortcutsModal) elements.shortcutsModal.style.display = 'none';
+    });
+  }
+  if (elements.closeShortcutsFooterBtn) {
+    elements.closeShortcutsFooterBtn.addEventListener('click', () => {
+      if (elements.shortcutsModal) elements.shortcutsModal.style.display = 'none';
+    });
+  }
+  if (elements.closeVodDetailsBtn) {
+    elements.closeVodDetailsBtn.addEventListener('click', () => {
+      if (elements.vodDetailsModal) elements.vodDetailsModal.style.display = 'none';
+    });
+  }
+
+  // Barra de Navegação Inferior para Smartphones (< 768px)
+  if (elements.mobileBottomNav) {
+    elements.mobileBottomNav.addEventListener('click', (e) => {
+      const btn = e.target.closest('.mobile-nav-item');
+      if (!btn) return;
+      elements.mobileBottomNav.querySelectorAll('.mobile-nav-item').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const target = btn.getAttribute('data-target');
+      if (target === 'tv') showNossaTv();
+      else if (target === 'vod') showCinemaVod();
+      else if (target === 'favorites') showFavoritesList();
+      else if (target === 'recents') showRecentsList();
+      else if (target === 'search') {
+        if (elements.searchInput) {
+          elements.searchInput.focus();
+          elements.searchInput.scrollIntoView({ behavior: 'smooth' });
+        }
+      }
+    });
+  }
 
   elements.addPlaylistForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2035,6 +2113,7 @@ function loadMoreChannels() {
           ${overviewHtml}
         </div>
         <div class="channel-card-quick-mpv">
+          ${isVod ? `<button class="btn-card-info" title="Ver Detalhes e Sinopse">ℹ️ Info</button>` : ''}
           <button class="btn-card-mpv" title="${isVod ? 'Assistir On-Demand' : 'Abrir no MPV'}">
             <span>${isVod ? '▶ Assistir' : '🚀 MPV'}</span>
           </button>
@@ -2183,6 +2262,7 @@ function playChannel(channel) {
   state.activeVodItem = null;
   stopCurrentPlayer();
   updateChannelHeader(channel);
+  saveToRecents(channel);
 
   if (elements.emptyPlaceholder) elements.emptyPlaceholder.style.display = 'none';
   elements.statusOverlay.style.display = 'flex';
@@ -2485,6 +2565,280 @@ async function launchMpv(channel) {
   } catch (err) {
     showToast(`❌ Falha ao acionar MPV.`);
   }
+}
+
+// =========================================================================
+// HISTÓRICO DE REPRODUÇÃO & CONTINUAR ASSISTINDO (RECENTS)
+// =========================================================================
+function loadRecents() {
+  try {
+    const raw = localStorage.getItem('iptv_recents');
+    state.recents = raw ? JSON.parse(raw) : [];
+    updateRecentsBadge();
+  } catch (e) {
+    state.recents = [];
+  }
+}
+
+function updateRecentsBadge() {
+  if (elements.sidebarRecentsCount) {
+    elements.sidebarRecentsCount.textContent = state.recents.length > 0 ? `${state.recents.length} títulos` : 'Histórico vazio';
+  }
+}
+
+function saveToRecents(item) {
+  if (!item || !item.url) return;
+  try {
+    let recents = state.recents || [];
+    recents = recents.filter(r => r.url !== item.url && (item.id ? r.id !== item.id : true));
+    const entry = {
+      id: item.id,
+      name: item.name || item.title,
+      url: item.url,
+      poster: item.poster || item.logo,
+      logo: item.logo || item.poster,
+      category: item.category || (item.isVod ? 'Cinema VOD' : 'Geral'),
+      isVod: !!item.isVod,
+      type: item.type || (item.isVod ? 'movie' : 'channel'),
+      overview: item.overview || '',
+      rating: item.rating || '',
+      year: item.year || '',
+      lastWatched: Date.now()
+    };
+    recents.unshift(entry);
+    if (recents.length > 40) recents.pop();
+    state.recents = recents;
+    localStorage.setItem('iptv_recents', JSON.stringify(recents));
+    updateRecentsBadge();
+  } catch (e) {}
+}
+
+function showRecentsList() {
+  state.mode = 'recents';
+  state.isFavoritesMode = false;
+  
+  if (elements.sidebarNossaTvItem) elements.sidebarNossaTvItem.classList.remove('active');
+  if (elements.sidebarCinemaVodItem) elements.sidebarCinemaVodItem.classList.remove('active');
+  if (elements.sidebarRecentsItem) elements.sidebarRecentsItem.classList.add('active');
+  if (elements.viewNossaTvBtn) elements.viewNossaTvBtn.classList.remove('primary');
+  if (elements.viewCinemaVodBtn) elements.viewCinemaVodBtn.classList.remove('primary');
+  if (elements.viewFavoritesBtn) elements.viewFavoritesBtn.classList.remove('primary');
+  if (elements.tvSchedulerBanner) elements.tvSchedulerBanner.style.display = 'none';
+  if (elements.tierFilterRow) elements.tierFilterRow.style.display = 'none';
+
+  const navItems = elements.playlistNav.querySelectorAll('.playlist-nav-item');
+  navItems.forEach(item => item.classList.remove('active'));
+
+  elements.currentPlaylistTitle.textContent = '🕒 Recentes & Continuar Assistindo';
+  elements.channelsCountBadge.textContent = `${state.recents.length} títulos`;
+  
+  if (state.recents.length === 0) {
+    elements.channelsGrid.innerHTML = `
+      <div class="empty-state" style="grid-column: 1 / -1; padding: 60px 20px; text-align: center;">
+        <span style="font-size: 3rem;">🕒</span>
+        <h3 style="margin-top: 12px;">Nenhum item recente no histórico</h3>
+        <p style="color: var(--text-dim); margin-top: 6px;">Os canais e filmes que você assistir aparecerão aqui automaticamente.</p>
+      </div>
+    `;
+    elements.loadingMoreSentinel.style.display = 'none';
+    return;
+  }
+
+  processChannels(state.recents.map(r => ({ ...r })));
+  buildCategoryControls(Array.from(new Set(state.channels.map(c => c.category).filter(Boolean))));
+  applyFilters();
+}
+
+// =========================================================================
+// OSD HUD (FEEDBACK VISUAL NA TELA) & ATALHOS DE TECLADO
+// =========================================================================
+let osdTimer = null;
+function showPlayerOsd(icon, text) {
+  if (!elements.playerOsdNotification) return;
+  if (elements.playerOsdIcon) elements.playerOsdIcon.textContent = icon;
+  if (elements.playerOsdText) elements.playerOsdText.textContent = text;
+  
+  elements.playerOsdNotification.style.display = 'flex';
+  void elements.playerOsdNotification.offsetWidth;
+  elements.playerOsdNotification.classList.add('active');
+  
+  if (osdTimer) clearTimeout(osdTimer);
+  osdTimer = setTimeout(() => {
+    elements.playerOsdNotification.classList.remove('active');
+    setTimeout(() => {
+      if (!elements.playerOsdNotification.classList.contains('active')) {
+        elements.playerOsdNotification.style.display = 'none';
+      }
+    }, 250);
+  }, 1400);
+}
+
+function initKeyboardShortcuts() {
+  window.addEventListener('keydown', (e) => {
+    const activeEl = document.activeElement;
+    const isInput = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+
+    if (e.key === 'Escape') {
+      closeAllModals();
+      return;
+    }
+
+    if (isInput) return;
+
+    switch (e.key) {
+      case ' ':
+      case 'k':
+      case 'K':
+        e.preventDefault();
+        if (elements.video && elements.video.style.display !== 'none') {
+          if (elements.video.paused) {
+            elements.video.play().catch(() => {});
+            showPlayerOsd('▶', 'Reproduzindo');
+          } else {
+            elements.video.pause();
+            showPlayerOsd('⏸', 'Pausado');
+          }
+        }
+        break;
+
+      case 'f':
+      case 'F':
+        e.preventDefault();
+        toggleVideoFullscreen();
+        showPlayerOsd('⛶', 'Tela Cheia');
+        break;
+
+      case 'm':
+      case 'M':
+        e.preventDefault();
+        if (elements.video && elements.video.style.display !== 'none') {
+          elements.video.muted = !elements.video.muted;
+          showPlayerOsd(elements.video.muted ? '🔇' : '🔊', elements.video.muted ? 'Mudo Ativado' : 'Som Ativado');
+        }
+        break;
+
+      case 'ArrowUp':
+        e.preventDefault();
+        if (elements.video && elements.video.style.display !== 'none') {
+          elements.video.volume = Math.min(1, elements.video.volume + 0.05);
+          elements.video.muted = false;
+          showPlayerOsd('🔊', `Volume: ${Math.round(elements.video.volume * 100)}%`);
+        }
+        break;
+
+      case 'ArrowDown':
+        e.preventDefault();
+        if (elements.video && elements.video.style.display !== 'none') {
+          elements.video.volume = Math.max(0, elements.video.volume - 0.05);
+          showPlayerOsd(elements.video.volume === 0 ? '🔇' : '🔉', `Volume: ${Math.round(elements.video.volume * 100)}%`);
+        }
+        break;
+
+      case 'ArrowLeft':
+        e.preventDefault();
+        if (elements.video && elements.video.style.display !== 'none') {
+          elements.video.currentTime = Math.max(0, elements.video.currentTime - 10);
+          showPlayerOsd('⏪', '-10s');
+        }
+        break;
+
+      case 'ArrowRight':
+        e.preventDefault();
+        if (elements.video && elements.video.style.display !== 'none') {
+          elements.video.currentTime += 10;
+          showPlayerOsd('⏩', '+10s');
+        }
+        break;
+
+      case '[':
+        e.preventDefault();
+        playPreviousChannel();
+        break;
+
+      case ']':
+        e.preventDefault();
+        playNextChannel();
+        break;
+
+      case '/':
+        e.preventDefault();
+        if (elements.searchInput) {
+          elements.searchInput.focus();
+          elements.searchInput.select();
+        }
+        break;
+
+      case '?':
+        e.preventDefault();
+        openShortcutsModal();
+        break;
+    }
+  });
+}
+
+function playNextChannel() {
+  if (!state.filteredChannels || state.filteredChannels.length === 0) return;
+  const currentIdx = state.filteredChannels.findIndex(c => c.url === (state.activeChannel && state.activeChannel.url));
+  const nextIdx = (currentIdx + 1) % state.filteredChannels.length;
+  const nextChannel = state.filteredChannels[nextIdx];
+  if (nextChannel) {
+    showPlayerOsd('⏭️', nextChannel.name);
+    if (nextChannel.isVod) playVodItem(nextChannel);
+    else playChannel(nextChannel);
+  }
+}
+
+function playPreviousChannel() {
+  if (!state.filteredChannels || state.filteredChannels.length === 0) return;
+  const currentIdx = state.filteredChannels.findIndex(c => c.url === (state.activeChannel && state.activeChannel.url));
+  const prevIdx = (currentIdx - 1 + state.filteredChannels.length) % state.filteredChannels.length;
+  const prevChannel = state.filteredChannels[prevIdx];
+  if (prevChannel) {
+    showPlayerOsd('⏮️', prevChannel.name);
+    if (prevChannel.isVod) playVodItem(prevChannel);
+    else playChannel(prevChannel);
+  }
+}
+
+// =========================================================================
+// MODAIS DE AJUDA & DETALHES DE CONTEÚDO
+// =========================================================================
+function openShortcutsModal() {
+  if (elements.shortcutsModal) elements.shortcutsModal.style.display = 'flex';
+}
+
+function closeAllModals() {
+  if (elements.shortcutsModal) elements.shortcutsModal.style.display = 'none';
+  if (elements.vodDetailsModal) elements.vodDetailsModal.style.display = 'none';
+  if (elements.addModal) elements.addModal.style.display = 'none';
+}
+
+function openVodDetails(item) {
+  if (!elements.vodDetailsModal) return;
+  if (elements.vodDetailsTitle) elements.vodDetailsTitle.textContent = item.name || item.title;
+  if (elements.vodDetailsOverview) elements.vodDetailsOverview.textContent = item.overview || 'Sinopse não disponível em português.';
+  if (elements.vodDetailsPoster) elements.vodDetailsPoster.src = item.poster || item.logo || '';
+  if (elements.vodDetailsYear) elements.vodDetailsYear.textContent = item.year || '2026';
+  if (elements.vodDetailsRating) elements.vodDetailsRating.textContent = `⭐ ${item.rating || '8.0'}`;
+  if (elements.vodDetailsTypeBadge) elements.vodDetailsTypeBadge.textContent = item.type === 'series' || item.type === 'tv' ? 'SÉRIE' : 'FILME';
+  if (elements.vodDetailsHero && (item.poster || item.logo)) {
+    elements.vodDetailsHero.style.backgroundImage = `url(${item.poster || item.logo})`;
+  }
+  
+  if (elements.vodDetailsPlayBtn) {
+    elements.vodDetailsPlayBtn.onclick = () => {
+      elements.vodDetailsModal.style.display = 'none';
+      playVodItem(item);
+    };
+  }
+  
+  if (elements.vodDetailsFavBtn) {
+    elements.vodDetailsFavBtn.onclick = () => {
+      toggleFavorite(item);
+    };
+  }
+  
+  elements.vodDetailsModal.style.display = 'flex';
 }
 
 // Favoritos
