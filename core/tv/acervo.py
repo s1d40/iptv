@@ -92,7 +92,7 @@ def save_acervo():
         try:
             temp_file = f"{TV_ACERVO_FILE}.tmp"
             with open(temp_file, "w", encoding="utf-8") as f:
-                json.dump(ACERVO_CACHE, f, ensure_ascii=False, indent=2)
+                json.dump(ACERVO_CACHE, f, ensure_ascii=False, separators=(',', ':'))
             os.replace(temp_file, TV_ACERVO_FILE)
         except Exception as e:
             print(f"[Acervo] Erro ao salvar {TV_ACERVO_FILE}: {e}")

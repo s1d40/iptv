@@ -52,6 +52,12 @@
           <span class="btn-label">Nossa TV</span>
         </button>
 
+        <!-- Modo Cinema & Séries On-Demand (TMDB + VidSrc) -->
+        <button id="viewCinemaVodBtn" class="action-btn" title="Ver filmes e séries on-demand com TMDB e VidSrc">
+          <span class="icon">🍿</span>
+          <span class="btn-label">Cinema VOD</span>
+        </button>
+
         <!-- Favoritos -->
         <button id="viewFavoritesBtn" class="action-btn" title="Ver meus canais e filmes favoritos">
           <span class="icon">⭐</span>
@@ -69,10 +75,23 @@
           </button>
         </div>
 
+        <!-- Perfil do Usuário Autenticado -->
+        <div id="userProfileChip" class="user-profile-chip" style="display: none;">
+          <span id="userNameText" class="user-name-text">👤 Usuário</span>
+          <button id="logoutBtn" class="logout-btn" title="Encerrar Sessão">Sair</button>
+        </div>
+
         <button id="addPlaylistBtn" class="action-btn" title="Adicionar lista M3U personalizada">
           <span class="icon">➕</span>
           <span class="btn-label">Adicionar Lista</span>
         </button>
+
+        <!-- Ajuste de Zoom / Tamanho dos Cards -->
+        <div class="card-size-toggle" title="Ajustar Tamanho dos Cards de Canais e Filmes">
+          <button id="cardSizeSmallBtn" class="size-btn" title="Cards Compactos">P</button>
+          <button id="cardSizeMedBtn" class="size-btn active" title="Cards Médios">M</button>
+          <button id="cardSizeLargeBtn" class="size-btn" title="Cards Grandes">G</button>
+        </div>
 
         <div class="view-toggle">
           <button id="gridModeBtn" class="view-btn active" title="Visualização em Grade">
@@ -111,6 +130,18 @@
             </div>
           </div>
           <span class="badge-active-green">AO VIVO</span>
+        </div>
+
+        <!-- Seção Hero: Cinema VOD -->
+        <div class="sidebar-hero-item vod-hero-item" id="sidebarCinemaVodItem" style="margin-top: 6px; cursor: pointer;">
+          <div class="hero-item-content">
+            <span class="hero-icon">🍿</span>
+            <div class="hero-text">
+              <strong>Cinema VOD</strong>
+              <small id="sidebarVodCount">TMDB + VidSrc / Multi-Embed</small>
+            </div>
+          </div>
+          <span class="badge-active-purple" style="font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 700;">ON-DEMAND</span>
         </div>
 
         <div class="sidebar-section-title">
@@ -195,8 +226,14 @@
                 <span id="channelsCountBadge" class="count-pill">0 títulos</span>
               </div>
               
-              <div class="quick-stats-summary" id="resultsCountSummary">
-                Exibindo <strong id="visibleCountNumber">0</strong> canais
+              <div class="header-right-actions" style="display: flex; align-items: center; gap: 8px;">
+                <div class="quick-stats-summary" id="resultsCountSummary">
+                  Exibindo <strong id="visibleCountNumber">0</strong> canais
+                </div>
+                <button id="toggleFiltersBtn" class="btn-toggle-filters" title="Ocultar/Exibir filtros para dar espaço máximo aos canais">
+                  <span class="icon">🔽</span>
+                  <span class="label">Filtros</span>
+                </button>
               </div>
             </div>
 
@@ -290,6 +327,11 @@
             </div>
           </div>
 
+          <!-- Divisor Vertical de Ajuste do Espaço da Grade -->
+          <div id="channelsSectionResizer" class="section-resizer-handle" title="Arraste para ajustar a altura da grade de canais">
+            <div class="resizer-bar"></div>
+          </div>
+
           <!-- Grade de Canais com Scroll Independente e Carregamento Progressivo -->
           <div id="channelsScrollContainer" class="channels-scroll-container">
             <div id="channelsGrid" class="channels-grid grid-mode"></div>
@@ -300,12 +342,26 @@
           </div>
         </section>
 
+        <!-- Divisor Interativo de Redimensionamento (Arrastar para redimensionar as caixas) -->
+        <div id="paneResizer" class="pane-resizer" title="Arraste para redimensionar o Player e a Lista de Canais">
+          <div class="resizer-handle"></div>
+        </div>
+
         <!-- Coluna do Player de Vídeo (Fixo e Sempre Visível!) -->
         <aside id="playerSidebar" class="player-sidebar-container">
           <section id="playerSection" class="player-container">
             <div class="video-wrapper" id="videoWrapper">
               <video id="videoPlayer" controls playsinline></video>
+              <iframe id="embedPlayer" src="about:blank" allowfullscreen="true" webkitallowfullscreen="true" mozallowfullscreen="true" allow="autoplay; fullscreen; encrypted-media; picture-in-picture; cross-origin-isolated" referrerpolicy="no-referrer" style="display: none; width: 100%; height: 100%; border: none; background: #000; position: absolute; top: 0; left: 0; z-index: 10;"></iframe>
               
+              <!-- Botão Flutuante de Tela Cheia Nativa (Imune a Anúncios) -->
+              <button id="floatingFullscreenBtn" class="floating-fullscreen-btn" title="Assistir em Tela Cheia (Atalho: F)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+                </svg>
+                <span>Tela Cheia</span>
+              </button>
+
               <!-- Placeholder de Início -->
               <div id="emptyPlayerPlaceholder" class="empty-player-placeholder">
                 <div class="empty-icon">📺</div>
@@ -334,6 +390,30 @@
                   <button id="openMpvFallbackBtn" class="btn-fallback">Abrir no MPV (Opcional)</button>
                 </div>
               </div>
+            </div>
+
+            <!-- Barra de Controles de Cinema On-Demand (Scanner & Servidores) -->
+            <div id="vodControlsBar" class="vod-controls-bar" style="display: none;">
+              <div class="vod-ctrl-group" style="flex: 1; overflow-x: auto; min-width: 0;">
+                <label style="white-space: nowrap; font-size: 0.72rem;">Servidor:</label>
+                <div id="vodServersStrip" class="vod-servers-strip" style="display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto;">
+                  <span class="vod-server-scanning" style="font-size: 0.7rem; color: #c084fc;">🔍 Testando fontes...</span>
+                </div>
+              </div>
+              <div id="vodSeriesSelectors" class="vod-ctrl-group" style="display: none; flex-shrink: 0;">
+                <div class="tool-select-box">
+                  <label for="vodSeasonSelect" style="font-size: 0.7rem;">T:</label>
+                  <select id="vodSeasonSelect" class="toolbar-dropdown" style="height: 24px; font-size: 0.72rem; padding: 0 4px;"></select>
+                </div>
+                <div class="tool-select-box">
+                  <label for="vodEpisodeSelect" style="font-size: 0.7rem;">E:</label>
+                  <select id="vodEpisodeSelect" class="toolbar-dropdown" style="height: 24px; font-size: 0.72rem; padding: 0 4px;"></select>
+                </div>
+              </div>
+              <button id="vodFullscreenBtn" class="btn-ctrl primary" style="background: linear-gradient(135deg, #9333ea, #3b82f6); color: #fff; border: none; padding: 3px 8px; font-weight: 700; font-size: 0.72rem; border-radius: 5px; cursor: pointer; flex-shrink: 0;" title="Assistir em Tela Cheia (F)">
+                <span class="icon">⛶</span>
+                <span>Tela Cheia</span>
+              </button>
             </div>
 
             <!-- Barra de Informações do Canal Atual -->
@@ -377,12 +457,17 @@
                 <div class="buffer-select-container" title="Ajuste a quantidade de buffering para eliminar travamentos">
                   <label for="playerBufferSelect" class="engine-label">Buffer:</label>
                   <select id="playerBufferSelect" class="engine-dropdown">
-                    <option value="high" selected>🛡️ Anti-Travamento (30s)</option>
-                    <option value="balanced">⚖️ Equilibrado (15s)</option>
-                    <option value="max">🍿 Máximo VOD (60s)</option>
-                    <option value="low">⚡ Baixa Latência (5s)</option>
+                    <option value="max" selected>🍿 Máximo DVR & Cache (120s+)</option>
+                    <option value="high">🛡️ Anti-Travamento (60s)</option>
+                    <option value="balanced">⚖️ Equilibrado (30s)</option>
+                    <option value="low">⚡ Baixa Latência (10s)</option>
                   </select>
                 </div>
+
+                <button id="fullscreenBtn" class="btn-ctrl primary" style="background: var(--accent-gradient); color: #fff; border: none; font-weight: 700;" title="Tela Cheia Nativa (Atalho: F)">
+                  <span class="icon">⛶</span>
+                  <span>Tela Cheia</span>
+                </button>
 
                 <button id="aspectRatioBtn" class="btn-ctrl" title="Ajustar Proporção da Tela (16:9 / Ajustar / Preencher / 4:3)">
                   <span class="icon">📐</span>
@@ -447,6 +532,41 @@
           <button type="button" id="cancelModalBtn" class="btn-secondary">Cancelar</button>
           <button type="submit" class="btn-primary">Salvar e Carregar</button>
         </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal de Autenticação Segura (Login) -->
+  <div id="loginModalOverlay" class="login-modal-overlay" style="display: none;">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect>
+            <polyline points="17 2 12 7 7 2"></polyline>
+          </svg>
+        </div>
+        <h2>SFAISOLUTIONS • IPTV Hub</h2>
+        <p>Acesso exclusivo para usuários autorizados</p>
+      </div>
+
+      <form id="loginForm" class="login-form">
+        <div id="loginErrorMsg" class="login-error-msg" style="display: none;"></div>
+
+        <div class="input-group">
+          <label for="loginEmail">E-mail de Acesso:</label>
+          <input type="email" id="loginEmail" placeholder="seuemail@exemplo.com" required autocomplete="username">
+        </div>
+
+        <div class="input-group">
+          <label for="loginPassword">Senha:</label>
+          <input type="password" id="loginPassword" placeholder="••••••••••••" required autocomplete="current-password">
+        </div>
+
+        <button type="submit" id="loginSubmitBtn" class="btn-login">
+          <span>Entrar no App</span>
+          <span class="icon">➔</span>
+        </button>
       </form>
     </div>
   </div>

@@ -1,15 +1,16 @@
 """
-Subpacote de Handlers HTTP do IPTV Hub.
+Subpacote de Handlers HTTP do IPTV Hub com Proteção de Autenticação.
 """
 
 import urllib.parse
 from core.handlers.base import BaseIPTVHandler
 from core.handlers.api import handle_api_get, handle_api_post, handle_api_delete
 from core.handlers.static import serve_static_file
+from core.auth import is_authorized
 
 class IPTVRequestHandler(BaseIPTVHandler):
     """
-    Handler HTTP Principal que delega para a API REST ou Servidor de Arquivos Estáticos.
+    Handler HTTP Principal que delega para a API REST ou Servidor de Arquivos Estáticos com proteção de login.
     """
     def do_HEAD(self):
         self.do_GET(head_only=True)
@@ -21,12 +22,24 @@ class IPTVRequestHandler(BaseIPTVHandler):
 
         # Se for endpoint de API
         if path.startswith("/api/"):
+            # Endpoints de autenticação pública
+            if path in ["/api/auth/login", "/api/auth/me"]:
+                if handle_api_get(self, path, query, head_only=head_only):
+                    return
+                self.send_error_json("API endpoint not found", status_code=404, head_only=head_only)
+                return
+
+            # Proteção: verificar se usuário está autenticado
+            if not is_authorized(self):
+                self.send_error_json("Acesso não autorizado. Faça login para continuar.", status_code=401, head_only=head_only)
+                return
+
             if handle_api_get(self, path, query, head_only=head_only):
                 return
             self.send_error_json("API endpoint not found", status_code=404, head_only=head_only)
             return
 
-        # Caso contrário, servir frontend estático
+        # Caso contrário, servir frontend estático (HTML, JS, CSS)
         serve_static_file(self, path, head_only=head_only)
 
     def do_POST(self):
@@ -35,6 +48,18 @@ class IPTVRequestHandler(BaseIPTVHandler):
         data = self.parse_post_json()
 
         if path.startswith("/api/"):
+            # Endpoints públicos de login
+            if path == "/api/auth/login":
+                if handle_api_post(self, path, data):
+                    return
+                self.send_error_json("API endpoint not found", status_code=404)
+                return
+
+            # Proteção
+            if not is_authorized(self):
+                self.send_error_json("Acesso não autorizado. Faça login para continuar.", status_code=401)
+                return
+
             if handle_api_post(self, path, data):
                 return
             self.send_error_json("API endpoint not found", status_code=404)
@@ -48,6 +73,10 @@ class IPTVRequestHandler(BaseIPTVHandler):
         query = urllib.parse.parse_qs(parsed.query)
 
         if path.startswith("/api/"):
+            if not is_authorized(self):
+                self.send_error_json("Acesso não autorizado. Faça login para continuar.", status_code=401)
+                return
+
             if handle_api_delete(self, path, query):
                 return
             self.send_error_json("API endpoint not found", status_code=404)

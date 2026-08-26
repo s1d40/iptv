@@ -24,6 +24,6 @@ def save_health_cache():
     try:
         with open(HEALTH_CACHE_FILE, "w", encoding="utf-8") as f:
             with HEALTH_LOCK:
-                json.dump(STREAM_HEALTH_CACHE, f, ensure_ascii=False)
+                json.dump(STREAM_HEALTH_CACHE, f, ensure_ascii=False, separators=(',', ':'))
     except Exception:
         pass

@@ -294,7 +294,7 @@ def run_tv_catalog_sync(force=False):
         # Salva atomicamente o catálogo no disco
         with CATALOG_LOCK:
             with open(TV_CATALOG_FILE, "w", encoding="utf-8") as f:
-                json.dump(final_catalog, f, ensure_ascii=False, indent=2)
+                json.dump(final_catalog, f, ensure_ascii=False, separators=(',', ':'))
             TV_CATALOG_CACHE = final_catalog
             
         TV_SYNC_STATE["last_sync"] = sync_now

@@ -35,11 +35,37 @@ from core.tv import (
     get_tv_status,
     trigger_tv_sync
 )
+from core.vod import (
+    search_vod_titles,
+    get_trending_vod,
+    get_embed_url,
+    resolve_best_vod_servers,
+    VOD_PROVIDERS,
+    get_trending_tmdb,
+    search_tmdb_titles,
+    get_tmdb_details
+)
+from core.auth import (
+    authenticate,
+    validate_token,
+    logout,
+    get_token_from_request
+)
 
 def handle_api_get(handler, path, query, head_only=False):
     """
     Roteia requisições GET para os módulos correspondentes.
     """
+    # Autenticação - Informações do Usuário Atual
+    if path == "/api/auth/me":
+        token = get_token_from_request(handler)
+        session = validate_token(token)
+        if session:
+            handler.send_json_response({"status": "ok", "authenticated": True, "user": session}, head_only=head_only)
+        else:
+            handler.send_json_response({"status": "unauthorized", "authenticated": False}, status_code=401, head_only=head_only)
+        return True
+
     # 0. Nossa TV (Catálogo Unificado & Acervo Permanente com Tiers)
     if path == "/api/tv/catalog":
         tier = query.get("tier", ["stable"])[0]
@@ -196,14 +222,136 @@ def handle_api_get(handler, path, query, head_only=False):
                 handler.wfile.write(err_bytes)
         return True
 
+    # 10. Cinema On-Demand (TMDB + VidSrc, Videasy, VidKing, MultiEmbed)
+    elif path == "/api/vod/trending":
+        page = int(query.get("page", ["1"])[0])
+        mtype = query.get("type", ["all"])[0]
+        try:
+            trending = get_trending_tmdb(media_type=mtype, page=page)
+            if not trending:
+                trending = get_trending_vod()
+        except Exception:
+            trending = get_trending_vod()
+        handler.send_json_response({"status": "ok", "total": len(trending), "titles": trending}, head_only=head_only)
+        return True
+
+    elif path == "/api/vod/search":
+        q = query.get("q", [""])[0]
+        page = int(query.get("page", ["1"])[0])
+        try:
+            results = search_tmdb_titles(q, page=page)
+            if not results:
+                results = search_vod_titles(q)
+        except Exception:
+            results = search_vod_titles(q)
+        handler.send_json_response({"status": "ok", "query": q, "total": len(results), "titles": results}, head_only=head_only)
+        return True
+
+    elif path == "/api/vod/details":
+        tmdb_id = query.get("id", [""])[0]
+        mtype = query.get("type", ["movie"])[0]
+        if not tmdb_id:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400, head_only=head_only)
+            return True
+        details = get_tmdb_details(mtype, tmdb_id)
+        if details:
+            handler.send_json_response({"status": "ok", "details": details}, head_only=head_only)
+        else:
+            handler.send_error_json("Título não encontrado", status_code=404, head_only=head_only)
+        return True
+
+    elif path == "/api/vod/providers":
+        handler.send_json_response({"status": "ok", "providers": VOD_PROVIDERS}, head_only=head_only)
+        return True
+
+    elif path == "/api/vod/resolve":
+        item_id = query.get("id", [""])[0]
+        mtype = query.get("type", ["movie"])[0]
+        season = int(query.get("season", ["1"])[0])
+        episode = int(query.get("episode", ["1"])[0])
+
+        if not item_id:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400, head_only=head_only)
+            return True
+
+        resolved = resolve_best_vod_servers(item_id, media_type=mtype, season=season, episode=episode)
+        handler.send_json_response({
+            "status": "ok",
+            "id": item_id,
+            "type": mtype,
+            "season": season,
+            "episode": episode,
+            "servers": resolved
+        }, head_only=head_only)
+        return True
+
+    elif path == "/api/vod/embed-url":
+        item_id = query.get("id", [""])[0]
+        mtype = query.get("type", ["movie"])[0]
+        prov = query.get("provider", ["vidsrc"])[0]
+        season = int(query.get("season", ["1"])[0])
+        episode = int(query.get("episode", ["1"])[0])
+
+        if not item_id:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400, head_only=head_only)
+            return True
+
+        embed = get_embed_url(prov, mtype, item_id, season=season, episode=episode)
+        handler.send_json_response({
+            "status": "ok",
+            "provider": prov,
+            "id": item_id,
+            "type": mtype,
+            "season": season,
+            "episode": episode,
+            "embed_url": embed
+        }, head_only=head_only)
+        return True
+
     return False
 
 def handle_api_post(handler, path, data):
     """
     Roteia requisições POST para os módulos correspondentes.
     """
+    # Autenticação - Login
+    if path == "/api/auth/login":
+        email = data.get("email", "")
+        password = data.get("password", "")
+        res, err = authenticate(email, password)
+        if err:
+            handler.send_error_json(err, status_code=401)
+            return True
+        
+        # Enviar Cookie de Sessão (HttpOnly, SameSite=Lax, Max-Age=30 dias)
+        token = res["token"]
+        cookie_val = f"iptv_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json; charset=utf-8")
+        handler.send_header("Set-Cookie", cookie_val)
+        handler.send_cors_headers()
+        handler.end_headers()
+        
+        import json
+        payload = json.dumps({"status": "ok", "token": token, "user": res["user"]}).encode("utf-8")
+        handler.wfile.write(payload)
+        return True
+
+    # Autenticação - Logout
+    elif path == "/api/auth/logout":
+        token = get_token_from_request(handler)
+        logout(token)
+        cookie_val = "iptv_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json; charset=utf-8")
+        handler.send_header("Set-Cookie", cookie_val)
+        handler.send_cors_headers()
+        handler.end_headers()
+        handler.wfile.write(b'{"status":"ok"}')
+        return True
+
     # 0. Nossa TV - Sincronização / Varredura Agendada Imediata
-    if path == "/api/tv/sync":
+    elif path == "/api/tv/sync":
         started = trigger_tv_sync(force=True)
         status_info = get_tv_status()
         handler.send_json_response({
