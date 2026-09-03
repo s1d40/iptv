@@ -4,3 +4,12 @@
 # Recommended System Packages:
 # - python3 (>= 3.8)
 # - mpv (optional, for native hardware-accelerated playback in WSL / Linux)
+
+# Player Torrent (opcional): a aba "Torrent" só aparece funcional com libtorrent.
+# Instale de UMA das formas abaixo e reinicie o servidor:
+#
+#   pip install --user --break-system-packages libtorrent     (não precisa de sudo)
+#   sudo apt install -y python3-libtorrent                    (pacote do sistema)
+#
+# Sem ela, o resto do app continua funcionando normalmente e a aba Torrent
+# mostra a instrução de instalação.

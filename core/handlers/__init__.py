@@ -7,6 +7,7 @@ from core.handlers.base import BaseIPTVHandler
 from core.handlers.api import handle_api_get, handle_api_post, handle_api_delete
 from core.handlers.static import serve_static_file
 from core.auth import is_authorized
+from core.torrent import is_valid_stream_token
 
 class IPTVRequestHandler(BaseIPTVHandler):
     """
@@ -22,6 +23,15 @@ class IPTVRequestHandler(BaseIPTVHandler):
 
         # Se for endpoint de API
         if path.startswith("/api/"):
+            # Stream de torrent aberto com token interno: usado pelo MPV e pelo
+            # FFmpeg, que não enviam o cookie de sessão do navegador.
+            if (path.startswith("/api/torrent/stream/") or path == "/api/torrent/subtitle") \
+                    and is_valid_stream_token(query.get("k", [""])[0]):
+                if handle_api_get(self, path, query, head_only=head_only):
+                    return
+                self.send_error_json("API endpoint not found", status_code=404, head_only=head_only)
+                return
+
             # Endpoints de autenticação pública
             if path in ["/api/auth/login", "/api/auth/me"]:
                 if handle_api_get(self, path, query, head_only=head_only):
@@ -86,6 +96,6 @@ class IPTVRequestHandler(BaseIPTVHandler):
 
     def log_message(self, format, *args):
         # Suprime logs excessivos de polling e chunks
-        if any(k in args[0] for k in ["/api/proxy", "/api/transcode/file", "/api/health/scan-progress"]):
+        if any(k in args[0] for k in ["/api/proxy", "/api/transcode/file", "/api/health/scan-progress", "/api/torrent/stream", "/api/torrent/status"]):
             return
         super().log_message(format, *args)

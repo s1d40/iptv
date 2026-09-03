@@ -11,6 +11,9 @@ from core.playlists.parser import parse_m3u_text
 
 MEMORY_CACHE = {}
 
+DOWNLOAD_RETRIES = 2
+DOWNLOAD_TIMEOUT = 20
+
 def get_cache_path(url):
     h = hashlib.md5(url.encode('utf-8')).hexdigest()
     return os.path.join(CACHE_DIR, f"{h}.m3u")
@@ -35,21 +38,46 @@ def fetch_playlist_content(url, force_refresh=False):
                 content = f.read()
 
     if not content:
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": USER_AGENT,
-                "Accept": "*/*"
-            }
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            content = resp.read().decode("utf-8", errors="ignore")
+        content = _download_with_retries(url, cache_file)
+
+    channels = parse_m3u_text(content)
+    MEMORY_CACHE[url] = (now, channels)
+    return channels
+
+
+def _download_with_retries(url, cache_file):
+    """
+    Baixa a lista com novas tentativas. Se a rede falhar de vez, reaproveita o
+    cache antigo em disco: uma lista desatualizada é muito melhor que erro 500.
+    """
+    last_err = None
+    for attempt in range(DOWNLOAD_RETRIES + 1):
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "*/*",
+                    "Accept-Encoding": "identity",
+                    "Connection": "close"
+                }
+            )
+            with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT) as resp:
+                content = resp.read().decode("utf-8", errors="ignore")
             try:
                 with open(cache_file, "w", encoding="utf-8", errors="ignore") as f:
                     f.write(content)
             except Exception:
                 pass
+            return content
+        except Exception as err:
+            last_err = err
+            if attempt < DOWNLOAD_RETRIES:
+                time.sleep(0.4 * (attempt + 1))
 
-    channels = parse_m3u_text(content)
-    MEMORY_CACHE[url] = (now, channels)
-    return channels
+    if os.path.exists(cache_file):
+        print(f"[Playlist] Download falhou ({last_err}); usando cache antigo de {url}")
+        with open(cache_file, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+
+    raise last_err

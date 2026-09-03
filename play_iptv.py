@@ -105,6 +105,10 @@ def play_channel(channel):
             "--demuxer-readahead-secs=60",
             "--demuxer-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
             "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
+            "--slang=por,pob,pt,pt-BR,eng,en",
+            "--alang=por,pob,pt,pt-BR,eng,en",
+            "--sub-auto=fuzzy",
+            "--sub-visibility=yes",
             channel["url"]
         ])
     except Exception as e:

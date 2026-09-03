@@ -19,6 +19,18 @@ const state = {
   activeChannel: null,
   favorites: [],
 
+  // Torrent (libtorrent + YTS)
+  torrentEngine: null,
+  torrentMovies: [],
+  torrentKind: 'all',          // all | movies | series | yify
+  availableSubtitles: [],
+  activeSubtitle: null,
+  torrentMinSeeds: 10,
+  activeTorrent: null,        // { id, file_index, name, poster, magnet }
+  pendingVodDetailItem: null, // título aberto no modal de detalhes
+  torrentPollTimer: null,
+  torrentAutoPlayed: false,
+
   // Cinema VOD (TMDB & Multi-Provider Embeds)
   vodTitles: [],
   activeVodItem: null,
@@ -205,6 +217,7 @@ const elements = {
   vodSeriesSelectors: document.getElementById('vodSeriesSelectors'),
   vodSeasonSelect: document.getElementById('vodSeasonSelect'),
   vodEpisodeSelect: document.getElementById('vodEpisodeSelect'),
+  vodSubtitleHelpBtn: document.getElementById('vodSubtitleHelpBtn'),
 
   // Autenticação Segura
   loginModalOverlay: document.getElementById('loginModalOverlay'),
@@ -232,6 +245,7 @@ const elements = {
   playerBufferSelect: document.getElementById('playerBufferSelect'),
   fullscreenBtn: document.getElementById('fullscreenBtn'),
   vodFullscreenBtn: document.getElementById('vodFullscreenBtn'),
+  vodSubtitleHelpBtn: document.getElementById('vodSubtitleHelpBtn'),
   floatingFullscreenBtn: document.getElementById('floatingFullscreenBtn'),
   aspectRatioBtn: document.getElementById('aspectRatioBtn'),
   aspectRatioLabel: document.getElementById('aspectRatioLabel'),
@@ -313,7 +327,48 @@ const elements = {
   vodDetailsPlayBtn: document.getElementById('vodDetailsPlayBtn'),
   vodDetailsFavBtn: document.getElementById('vodDetailsFavBtn'),
   mobileBottomNav: document.getElementById('mobileBottomNav'),
-  
+
+  // Torrent (painel, modal e ações)
+  viewTorrentBtn: document.getElementById('viewTorrentBtn'),
+  sidebarTorrentItem: document.getElementById('sidebarTorrentItem'),
+  sidebarTorrentCount: document.getElementById('sidebarTorrentCount'),
+  torrentPanel: document.getElementById('torrentPanel'),
+  torrentMagnetInput: document.getElementById('torrentMagnetInput'),
+  torrentAddBtn: document.getElementById('torrentAddBtn'),
+  torrentEngineStatus: document.getElementById('torrentEngineStatus'),
+  torrentEngineText: document.getElementById('torrentEngineText'),
+  torrentEngineWarning: document.getElementById('torrentEngineWarning'),
+  torrentEngineWarningMsg: document.getElementById('torrentEngineWarningMsg'),
+  torrentInstallCmd: document.getElementById('torrentInstallCmd'),
+  torrentActiveBox: document.getElementById('torrentActiveBox'),
+  torrentActiveName: document.getElementById('torrentActiveName'),
+  torrentActiveState: document.getElementById('torrentActiveState'),
+  torrentPlayWebBtn: document.getElementById('torrentPlayWebBtn'),
+  torrentPlayMpvBtn: document.getElementById('torrentPlayMpvBtn'),
+  torrentFilesBtn: document.getElementById('torrentFilesBtn'),
+  torrentRemoveBtn: document.getElementById('torrentRemoveBtn'),
+  torrentProgressFill: document.getElementById('torrentProgressFill'),
+  torrentBufferMark: document.getElementById('torrentBufferMark'),
+  torrentStatPercent: document.getElementById('torrentStatPercent'),
+  torrentStatSpeed: document.getElementById('torrentStatSpeed'),
+  torrentStatPeers: document.getElementById('torrentStatPeers'),
+  torrentStatSize: document.getElementById('torrentStatSize'),
+  torrentStatReady: document.getElementById('torrentStatReady'),
+  torrentModal: document.getElementById('torrentModal'),
+  closeTorrentModalBtn: document.getElementById('closeTorrentModalBtn'),
+  torrentModalTitle: document.getElementById('torrentModalTitle'),
+  torrentModalSubtitle: document.getElementById('torrentModalSubtitle'),
+  torrentModalList: document.getElementById('torrentModalList'),
+  torrentChips: document.getElementById('torrentChips'),
+  subtitlesBtn: document.getElementById('subtitlesBtn'),
+  subtitlesBtnLabel: document.getElementById('subtitlesBtnLabel'),
+  subtitlesModal: document.getElementById('subtitlesModal'),
+  closeSubtitlesBtn: document.getElementById('closeSubtitlesBtn'),
+  subtitlesModalInfo: document.getElementById('subtitlesModalInfo'),
+  subtitlesList: document.getElementById('subtitlesList'),
+  torrentMinSeeds: document.getElementById('torrentMinSeeds'),
+  vodDetailsTorrentBtn: document.getElementById('vodDetailsTorrentBtn'),
+
   toast: document.getElementById('toastNotification')
 };
 
@@ -370,6 +425,10 @@ async function showCinemaVod() {
   if (elements.sidebarCinemaVodItem) elements.sidebarCinemaVodItem.classList.add('active');
   if (elements.tvSchedulerBanner) elements.tvSchedulerBanner.style.display = 'none';
   if (elements.tierFilterRow) elements.tierFilterRow.style.display = 'none';
+  if (elements.torrentPanel) elements.torrentPanel.style.display = 'none';
+  if (elements.viewTorrentBtn) elements.viewTorrentBtn.classList.remove('primary');
+  if (elements.sidebarTorrentItem) elements.sidebarTorrentItem.classList.remove('active');
+  document.body.classList.remove('mode-torrent');
 
   const navItems = elements.playlistNav.querySelectorAll('.playlist-nav-item');
   navItems.forEach(item => item.classList.remove('active'));
@@ -491,16 +550,18 @@ async function loadEmbedStream(item) {
 
   // URLs diretas rápidas para inicialização instantânea
   const directUrls = {
-    twoembed: mtype === 'tv' ? `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}` : `https://www.2embed.cc/embed/${tmdbId}`,
+    vidlink: mtype === 'tv' ? `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}` : `https://vidlink.pro/movie/${tmdbId}`,
     smashystream: mtype === 'tv' ? `https://embed.smashystream.com/playere.php?tmdb=${tmdbId}&season=${season}&episode=${episode}` : `https://embed.smashystream.com/playere.php?tmdb=${tmdbId}`,
     multiembed: mtype === 'tv' ? `https://multiembed.mov/?video_id=${tmdbId}&tmdb=1&s=${season}&e=${episode}` : `https://multiembed.mov/?video_id=${tmdbId}&tmdb=1`,
+    videasy: mtype === 'tv' ? `https://player.videasy.net/tv/${tmdbId}/${season}/${episode}` : `https://player.videasy.net/movie/${tmdbId}`,
+    autoembed: mtype === 'tv' ? `https://autoembed.co/tv/tmdb/${tmdbId}/${season}-${episode}` : `https://autoembed.co/movie/tmdb/${tmdbId}`,
+    twoembed: mtype === 'tv' ? `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}` : `https://www.2embed.cc/embed/${tmdbId}`,
     vidsrc_in: mtype === 'tv' ? `https://vidsrc.in/embed/tv/${tmdbId}/${season}/${episode}` : `https://vidsrc.in/embed/movie/${tmdbId}`,
-    vidsrc_to: mtype === 'tv' ? `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}` : `https://vidsrc.to/embed/movie/${tmdbId}`,
-    videasy: mtype === 'tv' ? `https://player.videasy.net/tv/${tmdbId}/${season}/${episode}` : `https://player.videasy.net/movie/${tmdbId}`
+    vidsrc_to: mtype === 'tv' ? `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}` : `https://vidsrc.to/embed/movie/${tmdbId}`
   };
 
-  let initialProv = state.selectedVodProvider || 'twoembed';
-  if (!directUrls[initialProv]) initialProv = 'twoembed';
+  let initialProv = state.selectedVodProvider || 'vidlink';
+  if (!directUrls[initialProv]) initialProv = 'vidlink';
   if (elements.embedPlayer && (!elements.embedPlayer.src || elements.embedPlayer.src === 'about:blank')) {
     elements.embedPlayer.src = directUrls[initialProv];
     setEngineBadge(`Cinema (${initialProv.toUpperCase()})`, '🍿');
@@ -531,7 +592,7 @@ async function loadEmbedStream(item) {
       }
 
       const activeServer = servers.find(s => s.key === activeKey);
-      const chosenUrl = activeServer ? activeServer.url : (directUrls[activeKey] || directUrls.twoembed);
+      const chosenUrl = activeServer ? activeServer.url : (directUrls[activeKey] || directUrls.vidlink);
       if (elements.embedPlayer && elements.embedPlayer.src !== chosenUrl) {
         elements.embedPlayer.src = chosenUrl;
       }
@@ -539,7 +600,7 @@ async function loadEmbedStream(item) {
     }
   } catch (err) {
     if (elements.embedPlayer && !elements.embedPlayer.src) {
-      elements.embedPlayer.src = directUrls.twoembed;
+      elements.embedPlayer.src = directUrls.vidlink;
     }
   }
 }
@@ -614,10 +675,15 @@ async function loadTvCatalog(autoPlayFirst = false, tier = null) {
   const selectedTier = tier || state.activeTier || 'stable';
   state.activeTier = selectedTier;
 
+  // O scheduler termina a varredura em background e chama esta função a
+  // qualquer momento. Se o usuário estiver no Cinema ou no Torrent, a grade é
+  // dele: só atualizamos os dados em memória e os contadores do topo.
+  const grade = () => state.mode === 'nossa_tv';
+
   // Renderização instantânea se já temos os dados desse tier em memória
   if (state.tvCatalog && state.tvCatalog._cachedTier === selectedTier && state.tvCatalog.channels && state.tvCatalog.channels.length > 0) {
     renderTvCatalogData(state.tvCatalog, autoPlayFirst, selectedTier);
-  } else {
+  } else if (grade()) {
     elements.channelsGrid.innerHTML = `
       <div style="grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 20px; color: var(--text-dim);">
         <div class="spinner-small" style="width: 28px; height: 28px; margin-bottom: 14px;"></div>
@@ -633,7 +699,7 @@ async function loadTvCatalog(autoPlayFirst = false, tier = null) {
       data._cachedTier = selectedTier;
       renderTvCatalogData(data, autoPlayFirst, selectedTier);
     } else {
-      if (elements.channelsGrid) {
+      if (elements.channelsGrid && grade()) {
         elements.channelsGrid.innerHTML = `
           <div style="grid-column: 1 / -1; text-align: center; padding: 50px 20px; color: var(--text-dim);">
             <div style="font-size: 2.5rem; margin-bottom: 10px;">⚠️</div>
@@ -645,7 +711,7 @@ async function loadTvCatalog(autoPlayFirst = false, tier = null) {
     }
   } catch (err) {
     console.error('Erro ao carregar catálogo Nossa TV:', err);
-    if (!state.tvCatalog || !state.tvCatalog.channels) {
+    if (grade() && (!state.tvCatalog || !state.tvCatalog.channels)) {
       elements.channelsGrid.innerHTML = `
         <div style="grid-column: 1 / -1; text-align: center; padding: 50px 20px; color: var(--text-dim);">
           <div style="font-size: 2.5rem; margin-bottom: 10px;">🔌</div>
@@ -817,6 +883,10 @@ function showNossaTv() {
   if (elements.tvSchedulerBanner) elements.tvSchedulerBanner.style.display = 'flex';
   if (elements.tierFilterRow) elements.tierFilterRow.style.display = 'flex';
   if (elements.vodControlsBar) elements.vodControlsBar.style.display = 'none';
+  if (elements.torrentPanel) elements.torrentPanel.style.display = 'none';
+  if (elements.viewTorrentBtn) elements.viewTorrentBtn.classList.remove('primary');
+  if (elements.sidebarTorrentItem) elements.sidebarTorrentItem.classList.remove('active');
+  document.body.classList.remove('mode-torrent');
 
   // Se o player atual era de VOD (iframe), restaura o player de TV
   if (elements.embedPlayer && elements.embedPlayer.style.display === 'block') {
@@ -1093,6 +1163,13 @@ function initEventListeners() {
     });
   }
 
+  // Guia de Legendas PT-BR
+  if (elements.vodSubtitleHelpBtn) {
+    elements.vodSubtitleHelpBtn.addEventListener('click', () => {
+      showToast('💡 Como ativar Legendas: Passe o mouse no vídeo, clique no ícone "CC" ou na engrenagem ⚙️ e selecione "Portuguese / Português". Se não houver, troque de servidor na barra acima (SmashyStream, VidLink ou MultiEmbed)!', 8000);
+    });
+  }
+
   // Seletores de Temporada e Episódio
   if (elements.vodSeasonSelect) {
     elements.vodSeasonSelect.addEventListener('change', (e) => {
@@ -1192,6 +1269,9 @@ function initEventListeners() {
       if (state.mode === 'cinema_vod') {
         if (state.searchQuery) searchCinemaVod(e.target.value);
         else showCinemaVod();
+      } else if (state.mode === 'torrent') {
+        if (state.searchQuery) searchTorrents(e.target.value);
+        else loadTorrentMovies();
       } else {
         applyFilters();
       }
@@ -1203,6 +1283,7 @@ function initEventListeners() {
     state.searchQuery = '';
     elements.clearSearchBtn.style.display = 'none';
     if (state.mode === 'cinema_vod') showCinemaVod();
+    else if (state.mode === 'torrent') loadTorrentMovies();
     else applyFilters();
     elements.searchInput.focus();
   });
@@ -1302,6 +1383,29 @@ function initEventListeners() {
   elements.channelsGrid.addEventListener('click', (e) => {
     const card = e.target.closest('.channel-card');
     if (!card) return;
+
+    // Modo Torrent: os cards vêm do indexador, não da lista de canais
+    if (card.dataset.torrentIdx !== undefined) {
+      const movie = state.torrentMovies[parseInt(card.dataset.torrentIdx, 10)];
+      if (!movie) return;
+      if (e.target.closest('.btn-card-mpv')) {
+        e.stopPropagation();
+        const best = movie.torrents[0];
+        if (best) {
+          startTorrent(best.magnet, {
+            title: `${movie.title} ${best.quality}`,
+            poster: movie.poster,
+            movieTitle: movie.title,
+            year: movie.year || '',
+            imdb_id: movie.imdb_code || '',
+            tmdb_id: movie.tmdb_id || ''
+          });
+        }
+        return;
+      }
+      openTorrentOptions(movie);
+      return;
+    }
 
     const encodedUrl = card.getAttribute('data-url');
     const url = decodeURIComponent(encodedUrl);
@@ -1472,6 +1576,7 @@ function initEventListeners() {
       const target = btn.getAttribute('data-target');
       if (target === 'tv') showNossaTv();
       else if (target === 'vod') showCinemaVod();
+      else if (target === 'torrent') showTorrentView();
       else if (target === 'favorites') showFavoritesList();
       else if (target === 'recents') showRecentsList();
       else if (target === 'search') {
@@ -1545,6 +1650,8 @@ function initEventListeners() {
 
   elements.video.addEventListener('timeupdate', updateBufferHealth);
   elements.video.addEventListener('progress', updateBufferHealth);
+
+  initTorrentEvents();
 }
 
 // =========================================================================
@@ -1829,6 +1936,10 @@ async function deleteCustomPlaylist(id) {
 async function selectPlaylist(playlistId, forceRefresh = false) {
   state.mode = 'playlist';
   state.isFavoritesMode = false;
+  if (elements.torrentPanel) elements.torrentPanel.style.display = 'none';
+  if (elements.viewTorrentBtn) elements.viewTorrentBtn.classList.remove('primary');
+  if (elements.sidebarTorrentItem) elements.sidebarTorrentItem.classList.remove('active');
+  document.body.classList.remove('mode-torrent');
   state.currentPlaylistId = playlistId;
   state.activeCategory = 'all';
   state.activeQuality = 'all';
@@ -2051,11 +2162,15 @@ function loadMoreChannels() {
     let healthBadgeHtml = '';
     if (health) {
       if (health.status === 'online') {
-        healthBadgeHtml = `<span class="badge-card-ping green" title="Online (${health.latency_ms}ms)">🟢 ${health.latency_ms}ms</span>`;
+        const verified = health.verified === 'segment'
+          ? ` — vídeo verificado (o primeiro segmento realmente carregou)`
+          : '';
+        healthBadgeHtml = `<span class="badge-card-ping green" title="Online (${health.latency_ms}ms)${verified}">${health.verified === 'segment' ? '✅' : '🟢'} ${health.latency_ms}ms</span>`;
       } else if (health.status === 'slow') {
         healthBadgeHtml = `<span class="badge-card-ping yellow" title="Lento (${health.latency_ms}ms)">🟡 ${(health.latency_ms / 1000).toFixed(1)}s</span>`;
       } else {
-        healthBadgeHtml = `<span class="badge-card-ping red" title="Offline">🔴 Offline</span>`;
+        const why = health.error ? escapeAttr(health.error) : 'Offline';
+        healthBadgeHtml = `<span class="badge-card-ping red" title="${why}">🔴 ${healthShortLabel(health)}</span>`;
       }
     }
 
@@ -2185,6 +2300,7 @@ function stopCurrentPlayer() {
 
   if (elements.audioVisualizer) elements.audioVisualizer.style.display = 'none';
   if (elements.bufferHealthBadge) elements.bufferHealthBadge.style.display = 'none';
+  if (elements.subtitlesBtn) elements.subtitlesBtn.style.display = 'none';
 }
 
 function updateChannelHeader(channel) {
@@ -2213,13 +2329,18 @@ function updateChannelHeader(channel) {
     elements.channelHealthBadge.style.display = 'inline-block';
     if (health.status === 'online') {
       elements.channelHealthBadge.className = 'badge-card-ping green';
-      elements.channelHealthBadge.textContent = `🟢 ${health.latency_ms}ms`;
+      elements.channelHealthBadge.textContent = `${health.verified === 'segment' ? '✅' : '🟢'} ${health.latency_ms}ms`;
+      elements.channelHealthBadge.title = health.verified === 'segment'
+        ? 'Vídeo verificado: o primeiro segmento carregou de verdade'
+        : 'Servidor respondeu ao manifesto';
     } else if (health.status === 'slow') {
       elements.channelHealthBadge.className = 'badge-card-ping yellow';
       elements.channelHealthBadge.textContent = `🟡 ${(health.latency_ms / 1000).toFixed(1)}s`;
+      elements.channelHealthBadge.title = 'Servidor lento para responder';
     } else {
       elements.channelHealthBadge.className = 'badge-card-ping red';
-      elements.channelHealthBadge.textContent = '🔴 Offline';
+      elements.channelHealthBadge.textContent = `🔴 ${healthShortLabel(health)}`;
+      elements.channelHealthBadge.title = health.error || 'Offline';
     }
   } else if (elements.channelHealthBadge) {
     elements.channelHealthBadge.style.display = 'none';
@@ -2248,6 +2369,37 @@ function updateChannelHeader(channel) {
 
   const currentCard = elements.channelsGrid.querySelector(`.channel-card[data-url="${CSS.escape(encodeURIComponent(channel.url))}"]`);
   if (currentCard) currentCard.classList.add('active');
+}
+
+// Rótulo curto do motivo da falha, para caber no badge do card
+const HEALTH_LABELS = {
+  http_error: 'Recusado',
+  unreachable: 'Sem resposta',
+  html_page: 'Bloqueado',
+  no_segments: 'Sem sinal',
+  segment_http: 'Sinal morto',
+  segment_unreachable: 'Sinal morto',
+  segment_empty: 'Sem vídeo',
+  segment_html: 'Bloqueado',
+  segment_invalid: 'Sem vídeo',
+  variant_dead: 'Sinal morto',
+  empty: 'Vazio',
+  not_media: 'Não é vídeo'
+};
+
+function healthShortLabel(health) {
+  return HEALTH_LABELS[health && health.reason] || 'Offline';
+}
+
+function escapeAttr(str) {
+  return String(str).replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Explica, em português claro, por que um canal não abriu
+function describeChannelProblem(channel) {
+  const health = channel && !channel.isVod ? getChannelHealth(channel.url) : null;
+  if (health && health.error) return health.error;
+  return 'A fonte não respondeu com vídeo válido.';
 }
 
 function setEngineBadge(engineName, icon = '⚡') {
@@ -2353,6 +2505,10 @@ function playWithHls(channel, useProxy = true) {
             hlsNetworkRetryCount++;
             if (hlsNetworkRetryCount <= 3 && data.details !== Hls.ErrorDetails.MANIFEST_LOAD_ERROR && data.details !== Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT) {
               hls.startLoad();
+            } else if (tryBackupStream(channel)) {
+              // A fonte morreu: outra URL do mesmo canal no acervo tem muito
+              // mais chance de funcionar do que jogar FFmpeg no link quebrado.
+              return;
             } else {
               showToast('🔄 Otimizando reprodução via Transcoder FFmpeg...');
               playWithTranscoder(channel);
@@ -2492,7 +2648,7 @@ async function playWithTranscoder(channel) {
             } else {
               if (tryBackupStream(channel)) return;
               elements.statusOverlay.style.display = 'flex';
-              elements.statusMessage.textContent = '⚠️ Stream indisponível na fonte transmissora.';
+              elements.statusMessage.textContent = '⚠️ ' + describeChannelProblem(channel);
               elements.fallbackActions.style.display = 'flex';
             }
           }
@@ -2507,7 +2663,7 @@ async function playWithTranscoder(channel) {
   } catch (err) {
     if (tryBackupStream(channel)) return;
     elements.statusOverlay.style.display = 'flex';
-    elements.statusMessage.textContent = '⚠️ Não foi possível reproduzir este canal no momento.';
+    elements.statusMessage.textContent = '⚠️ ' + describeChannelProblem(channel);
     elements.fallbackActions.style.display = 'flex';
   }
 }
@@ -2616,7 +2772,11 @@ function saveToRecents(item) {
 function showRecentsList() {
   state.mode = 'recents';
   state.isFavoritesMode = false;
-  
+    if (elements.torrentPanel) elements.torrentPanel.style.display = 'none';
+  if (elements.viewTorrentBtn) elements.viewTorrentBtn.classList.remove('primary');
+  if (elements.sidebarTorrentItem) elements.sidebarTorrentItem.classList.remove('active');
+  document.body.classList.remove('mode-torrent');
+
   if (elements.sidebarNossaTvItem) elements.sidebarNossaTvItem.classList.remove('active');
   if (elements.sidebarCinemaVodItem) elements.sidebarCinemaVodItem.classList.remove('active');
   if (elements.sidebarRecentsItem) elements.sidebarRecentsItem.classList.add('active');
@@ -2706,6 +2866,21 @@ function initKeyboardShortcuts() {
         e.preventDefault();
         toggleVideoFullscreen();
         showPlayerOsd('⛶', 'Tela Cheia');
+        break;
+
+      case '1':
+        e.preventDefault();
+        showNossaTv();
+        break;
+
+      case '2':
+        e.preventDefault();
+        showCinemaVod();
+        break;
+
+      case '3':
+        e.preventDefault();
+        showTorrentView();
         break;
 
       case 'm':
@@ -2808,6 +2983,7 @@ function openShortcutsModal() {
 }
 
 function closeAllModals() {
+  if (elements.torrentModal) elements.torrentModal.style.display = 'none';
   if (elements.shortcutsModal) elements.shortcutsModal.style.display = 'none';
   if (elements.vodDetailsModal) elements.vodDetailsModal.style.display = 'none';
   if (elements.addModal) elements.addModal.style.display = 'none';
@@ -2815,6 +2991,7 @@ function closeAllModals() {
 
 function openVodDetails(item) {
   if (!elements.vodDetailsModal) return;
+  state.pendingVodDetailItem = item;
   if (elements.vodDetailsTitle) elements.vodDetailsTitle.textContent = item.name || item.title;
   if (elements.vodDetailsOverview) elements.vodDetailsOverview.textContent = item.overview || 'Sinopse não disponível em português.';
   if (elements.vodDetailsPoster) elements.vodDetailsPoster.src = item.poster || item.logo || '';
@@ -2895,6 +3072,10 @@ function updateFavoritesBadge() {
 function showFavoritesList() {
   state.mode = 'favorites';
   state.isFavoritesMode = true;
+  if (elements.torrentPanel) elements.torrentPanel.style.display = 'none';
+  if (elements.viewTorrentBtn) elements.viewTorrentBtn.classList.remove('primary');
+  if (elements.sidebarTorrentItem) elements.sidebarTorrentItem.classList.remove('active');
+  document.body.classList.remove('mode-torrent');
   if (elements.sidebarNossaTvItem) elements.sidebarNossaTvItem.classList.remove('active');
   if (elements.sidebarCinemaVodItem) elements.sidebarCinemaVodItem.classList.remove('active');
   if (elements.viewNossaTvBtn) elements.viewNossaTvBtn.classList.remove('primary');
@@ -2914,12 +3095,1011 @@ function showFavoritesList() {
 }
 
 // Toast
+// =========================================================================
+// PLAYER TORRENT (libtorrent + busca YTS)
+// =========================================================================
+
+function humanBytes(n) {
+  if (!n || n < 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+async function checkTorrentEngine() {
+  try {
+    const res = await apiFetch('/api/torrent/engine');
+    const data = await res.json();
+    state.torrentEngine = data.engine || null;
+  } catch (err) {
+    state.torrentEngine = { available: false, message: 'Servidor não respondeu.' };
+  }
+
+  const eng = state.torrentEngine || {};
+  if (elements.torrentEngineStatus) {
+    elements.torrentEngineStatus.classList.toggle('offline', !eng.available);
+  }
+  if (elements.torrentEngineText) {
+    elements.torrentEngineText.textContent = eng.available
+      ? `libtorrent ${eng.version} • pronto`
+      : 'engine indisponível';
+  }
+  if (elements.torrentEngineWarning) {
+    elements.torrentEngineWarning.style.display = eng.available ? 'none' : 'block';
+    if (!eng.available) {
+      if (elements.torrentEngineWarningMsg) elements.torrentEngineWarningMsg.textContent = eng.message || '';
+      if (elements.torrentInstallCmd) {
+        elements.torrentInstallCmd.textContent = eng.install_cmd || 'pip install --user --break-system-packages libtorrent';
+      }
+    }
+  }
+  if (elements.sidebarTorrentCount) {
+    elements.sidebarTorrentCount.textContent = eng.available
+      ? 'Magnet + busca de filmes'
+      : 'Engine não instalada';
+  }
+  return eng.available;
+}
+
+async function showTorrentView() {
+  state.mode = 'torrent';
+  state.isFavoritesMode = false;
+  state.activeCategory = 'all';
+  state.activeQuality = 'all';
+  state.searchQuery = '';
+
+  if (elements.searchInput) {
+    elements.searchInput.value = '';
+    elements.searchInput.placeholder = 'Buscar filme ou série via torrent (ex: Duna, The Last of Us, One Piece)...';
+  }
+  if (elements.clearSearchBtn) elements.clearSearchBtn.style.display = 'none';
+
+  if (elements.viewNossaTvBtn) elements.viewNossaTvBtn.classList.remove('primary');
+  if (elements.viewCinemaVodBtn) elements.viewCinemaVodBtn.classList.remove('primary');
+  if (elements.viewFavoritesBtn) elements.viewFavoritesBtn.classList.remove('primary');
+  if (elements.viewTorrentBtn) elements.viewTorrentBtn.classList.add('primary');
+  if (elements.sidebarNossaTvItem) elements.sidebarNossaTvItem.classList.remove('active');
+  if (elements.sidebarCinemaVodItem) elements.sidebarCinemaVodItem.classList.remove('active');
+  if (elements.sidebarTorrentItem) elements.sidebarTorrentItem.classList.add('active');
+  if (elements.tvSchedulerBanner) elements.tvSchedulerBanner.style.display = 'none';
+  if (elements.tierFilterRow) elements.tierFilterRow.style.display = 'none';
+  if (elements.torrentPanel) elements.torrentPanel.style.display = 'block';
+
+  // A barra de filtros (categoria, qualidade, offline, scan) é da lista de
+  // canais e não faz sentido aqui — e, pior, repintava a grade se clicada.
+  document.body.classList.add('mode-torrent');
+
+  // Zera a lista de canais para que nenhum resto da aba anterior possa ser
+  // renderizado por cima dos torrents.
+  state.channels = [];
+  state.filteredChannels = [];
+  state.renderedCount = 0;
+
+  const navItems = elements.playlistNav.querySelectorAll('.playlist-nav-item');
+  navItems.forEach(item => item.classList.remove('active'));
+
+  elements.currentPlaylistTitle.textContent = '🧲 Torrent — Filmes P2P';
+
+  await checkTorrentEngine();
+  await restoreActiveTorrent();
+  await loadTorrentMovies();
+}
+
+const TORRENT_KIND_LABELS = {
+  all: '🔥 Mais peers agora',
+  movies: '🎬 Filmes com mais seeds',
+  series: '📺 Séries com mais seeds',
+  yify: '📀 Acervo YIFY (offline, 10 mil filmes)'
+};
+
+function torrentLoadingHtml(msg) {
+  return `
+    <div style="grid-column: 1 / -1; text-align: center; padding: 40px 20px; color: var(--text-dim);">
+      <div class="spinner" style="margin: 0 auto 14px;"></div>
+      <p style="font-size: 0.85rem;">${msg}</p>
+    </div>`;
+}
+
+// Catálogo "mais peers": Top 100 do TPB por categoria + populares do YTS
+async function loadTorrentMovies(page = 1) {
+  const ehYify = state.torrentKind === 'yify';
+  elements.channelsGrid.innerHTML = torrentLoadingHtml(
+    ehYify
+      ? 'Lendo o acervo local e consultando os seeds nos trackers...'
+      : 'Consultando indexadores e ordenando por seeds...'
+  );
+
+  try {
+    const url = ehYify
+      ? `/api/torrent/yify?page=${page}`
+      : `/api/torrent/top?kind=${state.torrentKind}&min_seeds=${state.torrentMinSeeds}`;
+    const res = await apiFetch(url);
+    const data = await res.json();
+
+    let filmes = data.movies || [];
+    if (ehYify && state.torrentMinSeeds) {
+      filmes = filmes.filter(m => m.best_seeds >= state.torrentMinSeeds);
+    }
+    renderTorrentMovies(filmes, TORRENT_KIND_LABELS[state.torrentKind], data.sources);
+
+    if (ehYify && data.catalog && elements.sidebarTorrentCount) {
+      elements.sidebarTorrentCount.textContent = `${data.catalog.total_movies} filmes no acervo`;
+    }
+  } catch (err) {
+    renderTorrentMovies([], 'Catálogo indisponível');
+  }
+}
+
+// Busca simultânea em YTS (filmes), TPB (tudo) e EZTV (séries)
+async function searchTorrents(query) {
+  if (state.torrentKind === 'yify') {
+    elements.channelsGrid.innerHTML = torrentLoadingHtml(`Procurando "${query}" no acervo local...`);
+    try {
+      const res = await apiFetch(`/api/torrent/yify?q=${encodeURIComponent(query)}`);
+      const data = await res.json();
+      renderTorrentMovies(data.movies || [], `Acervo YIFY: "${query}"`);
+    } catch (err) {
+      renderTorrentMovies([], 'Falha na busca do acervo');
+    }
+    return;
+  }
+
+  elements.channelsGrid.innerHTML = torrentLoadingHtml(`Buscando "${query}" em YTS, TPB, EZTV e no acervo...`);
+  const mediaType = state.torrentKind === 'movies' ? 'movie' : (state.torrentKind === 'series' ? 'series' : 'all');
+  try {
+    const res = await apiFetch(
+      `/api/torrent/search?q=${encodeURIComponent(query)}&type=${mediaType}&min_seeds=${state.torrentMinSeeds}`
+    );
+    const data = await res.json();
+    renderTorrentMovies(data.movies || [], `Resultados para "${query}"`, data.sources);
+  } catch (err) {
+    renderTorrentMovies([], 'Falha na busca');
+  }
+}
+
+function refreshTorrentCatalog() {
+  const query = elements.searchInput ? elements.searchInput.value.trim() : '';
+  if (query) searchTorrents(query);
+  else loadTorrentMovies();
+}
+
+function renderTorrentMovies(movies, subtitle, sources) {
+  state.torrentMovies = movies;
+  state.filteredChannels = [];
+  state.renderedCount = 0;
+
+  if (elements.channelsCountBadge) {
+    elements.channelsCountBadge.textContent = `${movies.length} ${movies.length === 1 ? 'filme' : 'filmes'}`;
+  }
+  if (elements.visibleCountNumber) elements.visibleCountNumber.textContent = movies.length;
+  if (elements.loadingMoreSentinel) elements.loadingMoreSentinel.style.display = 'none';
+
+  if (!movies.length) {
+    const failed = (sources && sources.failed) || [];
+    const ok = (sources && sources.ok) || [];
+    const allDown = failed.length > 0 && ok.length === 0;
+
+    elements.channelsGrid.innerHTML = allDown
+      ? `
+      <div style="grid-column: 1 / -1; text-align: center; padding: 50px 20px; color: var(--text-dim);">
+        <div style="font-size: 2.6rem; margin-bottom: 10px;">🚧</div>
+        <h3>Nenhum indexador respondeu</h3>
+        <p style="font-size: 0.88rem; margin-top: 8px; line-height: 1.7;">
+          Fontes sem resposta: <strong>${failed.join(', ')}</strong>.<br>
+          Muito provedor no Brasil bloqueia esses sites por DNS. Testes rápidos:
+          trocar o DNS do sistema (1.1.1.1 ou 8.8.8.8), usar VPN, ou simplesmente
+          <strong>colar o magnet link</strong> no campo acima — o download em si não passa pelo indexador
+          e continua funcionando normalmente.
+        </p>
+      </div>`
+      : `
+      <div style="grid-column: 1 / -1; text-align: center; padding: 50px 20px; color: var(--text-dim);">
+        <div style="font-size: 2.6rem; margin-bottom: 10px;">🧲</div>
+        <h3>Nada encontrado nos indexadores</h3>
+        <p style="font-size: 0.88rem; margin-top: 8px; line-height: 1.6;">
+          Tente baixar o filtro de seeds, trocar a aba (Filmes / Séries) ou escrever o título em inglês.<br>
+          Qualquer conteúdo também toca colando o <strong>magnet link</strong> no campo acima.
+        </p>
+      </div>`;
+    if (allDown) showToast('⚠️ Nenhum indexador respondeu — o magnet link continua funcionando.');
+    return;
+  }
+
+  if (sources && sources.failed && sources.failed.length && sources.ok && sources.ok.length) {
+    console.info('[Torrent] fontes fora do ar:', sources.failed.join(', '));
+  }
+
+  const cards = movies.map((m, idx) => {
+    const best = m.torrents[0] || {};
+    const qualities = m.torrents.slice(0, 4).map(t =>
+      `<span class="torrent-q-pill" title="${t.size} • ${t.seeds} seeds • ${t.source}">${t.quality}</span>`
+    ).join('');
+    const seedClass = m.best_seeds > 100 ? 'green' : (m.best_seeds > 20 ? 'yellow' : 'red');
+
+    const sourcePill = m.source ? `<span class="torrent-source-pill" title="Indexador de origem">${m.source}</span>` : '';
+    let episodePill = '';
+    if (m.season) {
+      episodePill = m.episode
+        ? `<span class="torrent-episode-pill">T${m.season}E${String(m.episode).padStart(2, '0')}</span>`
+        : `<span class="torrent-episode-pill">Temporada ${m.season}</span>`;
+    } else if (m.type === 'series') {
+      episodePill = `<span class="torrent-episode-pill">SÉRIE</span>`;
+    }
+
+    return `
+      <div class="channel-card card-vod torrent-movie-card" data-torrent-idx="${idx}">
+        <div class="channel-card-top">
+          <div class="channel-card-logo-box">
+            ${m.poster ? `<img src="${m.poster}" alt="${m.title}" loading="lazy" onerror="this.style.display='none'">` : ''}
+            <span style="font-size: 1.4rem; ${m.poster ? 'display:none;' : ''}">🧲</span>
+          </div>
+          <span class="badge-card-ping ${seedClass}" title="Seeds disponíveis no melhor torrent">🌱 ${m.best_seeds}</span>
+        </div>
+        <div class="channel-card-info">
+          <div class="channel-card-name" title="${escapeAttr(best.raw_name || m.title)}">${m.title}${m.year ? ` <small style="font-weight: normal; color: var(--text-dim);">(${m.year})</small>` : ''}</div>
+          <div class="channel-card-meta">
+            <span class="channel-card-cat">${(m.genres || []).slice(0, 2).join(' • ') || (m.type === 'series' ? 'Série' : 'Filme')}</span>
+            ${m.rating ? `<span class="badge-rating">⭐ ${m.rating}</span>` : ''}
+            ${episodePill}
+            ${sourcePill}
+          </div>
+          <div class="torrent-q-row">${qualities}<span class="torrent-q-pill" style="background:rgba(148,163,184,0.12);color:#cbd5e1;border-color:rgba(148,163,184,0.25);">${best.size || ''}</span></div>
+        </div>
+        <div class="channel-card-quick-mpv">
+          <button class="btn-card-info" title="Ver todas as qualidades">ℹ️ Opções</button>
+          <button class="btn-card-mpv" title="Assistir na melhor qualidade (${best.quality || '?'})">
+            <span>▶ ${best.quality || 'Assistir'}</span>
+          </button>
+        </div>
+      </div>`;
+  }).join('');
+
+  elements.channelsGrid.innerHTML = cards;
+  if (subtitle) showToast(`🧲 ${subtitle}: ${movies.length} título(s)`);
+}
+
+function openTorrentResultsList(items, title, subtitle) {
+  if (!elements.torrentModal) return;
+  elements.torrentModalTitle.textContent = title;
+  elements.torrentModalSubtitle.innerHTML = `<p class="torrent-modal-summary">${subtitle || ''}</p>`;
+
+  elements.torrentModalList.innerHTML = items.map(item => {
+    const t = item.torrents[0] || {};
+    const ep = item.season
+      ? (item.episode ? `T${item.season}E${String(item.episode).padStart(2, '0')}` : `Temporada ${item.season}`)
+      : (item.year || '');
+    return `
+      <button class="torrent-option" data-magnet="${encodeURIComponent(t.magnet || '')}" data-label="${encodeURIComponent(item.title)}">
+        <span class="torrent-option-quality">${t.quality || '?'}</span>
+        <span class="torrent-option-meta">
+          <span title="${escapeAttr(t.raw_name || item.title)}">${item.title} ${ep ? '• ' + ep : ''}</span>
+          <span>${t.size || ''}${item.source ? ' • ' + item.source : ''}</span>
+        </span>
+        <span class="torrent-option-seeds ${t.seeds > 100 ? 'green' : (t.seeds > 20 ? 'yellow' : 'red')}">🌱 ${t.seeds || 0}</span>
+        <span class="torrent-option-go">▶</span>
+      </button>`;
+  }).join('');
+
+  const primeiro = items[0] || {};
+  elements.torrentModalList.dataset.poster = primeiro.poster || '';
+  elements.torrentModalList.dataset.movieTitle = primeiro.title || '';
+  elements.torrentModalList.dataset.year = primeiro.year || '';
+  elements.torrentModalList.dataset.imdb = primeiro.imdb_code || '';
+  elements.torrentModalList.dataset.tmdb = primeiro.tmdb_id || '';
+  elements.torrentModal.style.display = 'flex';
+}
+
+function openTorrentOptions(movie) {
+  if (!elements.torrentModal) return;
+  elements.torrentModalTitle.textContent = movie.title + (movie.year ? ` (${movie.year})` : '');
+  elements.torrentModalSubtitle.innerHTML = `
+    ${movie.rating ? `<span class="badge-rating">⭐ ${movie.rating}</span>` : ''}
+    <span class="torrent-modal-genres">${(movie.genres || []).join(' • ')}</span>
+    <p class="torrent-modal-summary">${(movie.summary || '').slice(0, 320)}</p>
+  `;
+
+  elements.torrentModalList.innerHTML = movie.torrents.map((t, i) => `
+    <button class="torrent-option" data-magnet="${encodeURIComponent(t.magnet)}" data-label="${encodeURIComponent(movie.title + ' ' + t.quality)}">
+      <span class="torrent-option-quality">${t.quality}</span>
+      <span class="torrent-option-meta">
+        <span>${t.source || 'WEB'}${t.codec ? ' • ' + t.codec : ''}</span>
+        <span>${t.size}</span>
+      </span>
+      <span class="torrent-option-seeds ${t.seeds > 100 ? 'green' : (t.seeds > 20 ? 'yellow' : 'red')}">🌱 ${t.seeds} seeds</span>
+      <span class="torrent-option-go">▶</span>
+    </button>
+  `).join('');
+
+  elements.torrentModalList.dataset.poster = movie.poster || '';
+  elements.torrentModalList.dataset.movieTitle = movie.title || '';
+  elements.torrentModalList.dataset.year = movie.year || '';
+  elements.torrentModalList.dataset.imdb = movie.imdb_code || '';
+  elements.torrentModalList.dataset.tmdb = movie.tmdb_id || '';
+  elements.torrentModal.style.display = 'flex';
+}
+
+// ------------------------------------------------------------ ciclo de vida
+async function startTorrent(source, meta = {}) {
+  if (state.torrentEngine && state.torrentEngine.available === false) {
+    showToast('❌ Engine de torrent não instalada. Veja a instrução no painel.');
+    if (state.mode !== 'torrent') showTorrentView();
+    return;
+  }
+
+  if (elements.torrentModal) elements.torrentModal.style.display = 'none';
+  if (state.mode !== 'torrent') await showTorrentView();
+
+  showToast('🧲 Conectando ao swarm e buscando metadados...');
+  if (elements.torrentActiveBox) elements.torrentActiveBox.style.display = 'block';
+  if (elements.torrentActiveName) elements.torrentActiveName.textContent = meta.title || 'Obtendo metadados...';
+  if (elements.torrentActiveState) elements.torrentActiveState.textContent = 'CONECTANDO';
+  if (elements.torrentStatReady) elements.torrentStatReady.style.display = 'none';
+
+  try {
+    const res = await apiFetch('/api/torrent/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, wait: 12 })
+    });
+    const data = await res.json();
+
+    if (res.status === 503) {
+      await checkTorrentEngine();
+      showToast('❌ ' + (data.message || 'Engine de torrent indisponível.'));
+      return;
+    }
+    if (data.status !== 'ok') {
+      showToast('❌ ' + (data.message || 'Não foi possível adicionar o torrent.'));
+      if (elements.torrentActiveBox) elements.torrentActiveBox.style.display = 'none';
+      return;
+    }
+
+    state.activeTorrent = {
+      id: data.id,
+      file_index: data.selected ? data.selected.index : null,
+      name: (data.torrent && data.torrent.name) || meta.title || 'Torrent',
+      poster: meta.poster || '',
+      magnet: source,
+      // Metadados usados depois para achar legenda pelo IMDb
+      title: meta.movieTitle || meta.title || '',
+      year: meta.year || '',
+      imdb_id: meta.imdb_id || '',
+      tmdb_id: meta.tmdb_id || ''
+    };
+    state.torrentAutoPlayed = false;
+    startTorrentPolling();
+  } catch (err) {
+    showToast('❌ Falha ao contatar o servidor: ' + err.message);
+  }
+}
+
+async function restoreActiveTorrent() {
+  if (state.activeTorrent) {
+    startTorrentPolling();
+    return;
+  }
+  try {
+    const res = await apiFetch('/api/torrent/list');
+    const data = await res.json();
+    const list = (data.torrents || []).filter(t => !t.paused);
+    if (!list.length) return;
+    const last = list.sort((a, b) => b.last_access - a.last_access)[0];
+    state.activeTorrent = {
+      id: last.id,
+      file_index: last.selected_file,
+      name: last.name,
+      poster: ''
+    };
+    state.torrentAutoPlayed = true; // não começa a tocar sozinho ao reabrir a aba
+    if (elements.torrentActiveBox) elements.torrentActiveBox.style.display = 'block';
+    startTorrentPolling();
+  } catch (err) { /* sem torrent ativo */ }
+}
+
+function startTorrentPolling() {
+  stopTorrentPolling();
+  pollTorrentStatus();
+  state.torrentPollTimer = setInterval(pollTorrentStatus, 1500);
+}
+
+function stopTorrentPolling() {
+  if (state.torrentPollTimer) {
+    clearInterval(state.torrentPollTimer);
+    state.torrentPollTimer = null;
+  }
+}
+
+async function pollTorrentStatus() {
+  const active = state.activeTorrent;
+  if (!active) { stopTorrentPolling(); return; }
+
+  try {
+    const res = await apiFetch(`/api/torrent/status?id=${active.id}`);
+    if (res.status === 404) {
+      state.activeTorrent = null;
+      stopTorrentPolling();
+      if (elements.torrentActiveBox) elements.torrentActiveBox.style.display = 'none';
+      return;
+    }
+    const data = await res.json();
+    const t = data.torrent;
+    if (!t) return;
+
+    active.name = t.file_name || t.name;
+    if (active.file_index === null && t.selected_file !== null && t.selected_file !== undefined) {
+      active.file_index = t.selected_file;
+    }
+
+    if (elements.torrentActiveName) elements.torrentActiveName.textContent = active.name;
+    if (elements.torrentActiveState) elements.torrentActiveState.textContent = (t.state_label || '').toUpperCase();
+    if (elements.torrentProgressFill) elements.torrentProgressFill.style.width = `${t.file_percent ?? t.progress}%`;
+    if (elements.torrentStatPercent) elements.torrentStatPercent.textContent = `${(t.file_percent ?? t.progress).toFixed(1)}%`;
+    if (elements.torrentStatSpeed) elements.torrentStatSpeed.textContent = `⬇ ${t.download_rate_human}`;
+    if (elements.torrentStatPeers) elements.torrentStatPeers.textContent = `👥 ${t.num_peers} peers (${t.num_seeds} seeds)`;
+    if (elements.torrentStatSize) elements.torrentStatSize.textContent = t.file_size_human || t.total_done_human;
+
+    // Metadados chegaram mas nenhum arquivo foi escolhido ainda
+    if (t.has_metadata && (active.file_index === null || active.file_index === undefined)) {
+      await autoSelectTorrentFile();
+    }
+
+    const ready = !!t.ready_to_play;
+    if (elements.torrentStatReady) {
+      elements.torrentStatReady.style.display = ready ? 'inline-flex' : 'none';
+    }
+
+    if (ready && !state.torrentAutoPlayed) {
+      state.torrentAutoPlayed = true;
+      playTorrentInBrowser();
+    }
+  } catch (err) { /* rede instável: tenta no próximo tick */ }
+}
+
+async function autoSelectTorrentFile() {
+  const active = state.activeTorrent;
+  if (!active) return;
+  try {
+    const res = await apiFetch(`/api/torrent/files?id=${active.id}`);
+    const data = await res.json();
+    const suggested = data.suggested;
+    if (!suggested) {
+      showToast('⚠️ Este torrent não tem nenhum arquivo de vídeo.');
+      return;
+    }
+    await apiFetch('/api/torrent/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: active.id, file_index: suggested.index })
+    });
+    active.file_index = suggested.index;
+    active.name = suggested.name;
+  } catch (err) { /* tenta de novo no próximo tick */ }
+}
+
+// ------------------------------------------------------------ reprodução
+async function playTorrentInBrowser() {
+  const active = state.activeTorrent;
+  if (!active || active.file_index === null || active.file_index === undefined) {
+    showToast('⏳ Ainda aguardando os metadados do torrent...');
+    return;
+  }
+
+  if (elements.emptyPlaceholder) elements.emptyPlaceholder.style.display = 'none';
+  elements.statusOverlay.style.display = 'flex';
+  elements.statusMessage.textContent = 'Analisando o arquivo baixado...';
+  elements.fallbackActions.style.display = 'none';
+
+  try {
+    const res = await apiFetch(`/api/torrent/playback?id=${active.id}&file=${active.file_index}`);
+    const data = await res.json();
+    if (data.status !== 'ok') throw new Error(data.message || 'Falha ao analisar o arquivo');
+
+    const pb = data.playback;
+    const item = {
+      name: pb.name,
+      url: pb.stream_url,
+      category: '🧲 Torrent',
+      isVod: true,
+      isTorrent: true,
+      logo: active.poster,
+      resolution: pb.resolution || ''
+    };
+
+    state.activeVodItem = null;
+    stopCurrentPlayer();
+    state.activeChannel = item;
+    updateChannelHeader(item);
+    if (elements.emptyPlaceholder) elements.emptyPlaceholder.style.display = 'none';
+
+    if (elements.subtitlesBtn) elements.subtitlesBtn.style.display = 'inline-flex';
+    state.activeSubtitle = null;
+    if (elements.subtitlesBtnLabel) elements.subtitlesBtnLabel.textContent = 'Legendas';
+
+    if (pb.mode === 'native') {
+      setEngineBadge('Torrent P2P', '🧲');
+      elements.statusMessage.textContent = 'Iniciando reprodução direta...';
+      elements.video.src = pb.stream_url;
+      elements.video.play().then(() => {
+        elements.statusOverlay.style.display = 'none';
+      }).catch(() => {
+        elements.statusOverlay.style.display = 'none';
+      });
+      showToast(`🧲 ${pb.reason}`);
+    } else {
+      await playTorrentWithTranscoder(pb);
+    }
+  } catch (err) {
+    elements.statusOverlay.style.display = 'flex';
+    elements.statusMessage.textContent = '⚠️ ' + err.message;
+    elements.fallbackActions.style.display = 'flex';
+  }
+}
+
+async function playTorrentWithTranscoder(pb) {
+  const active = state.activeTorrent;
+  setEngineBadge('Torrent + FFmpeg', '🔄');
+  elements.statusOverlay.style.display = 'flex';
+  elements.statusMessage.textContent = pb.copy_video
+    ? 'Reempacotando o vídeo para o navegador (sem reencodar)...'
+    : 'Convertendo o vídeo para o navegador (usa CPU)...';
+
+  if (pb.prefer_mpv) {
+    showToast('💡 Este arquivo é pesado para o navegador — o botão MPV vai rodar bem melhor.');
+  }
+
+  try {
+    const res = await apiFetch(`/api/torrent/transcode?id=${active.id}&file=${active.file_index}`);
+    const data = await res.json();
+    if (data.status !== 'ok') throw new Error(data.message || 'FFmpeg não iniciou');
+
+    state.activeTranscodeSession = data.session;
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        backBufferLength: 120,
+        maxBufferLength: 90,
+        maxMaxBufferLength: 300,
+        maxBufferHole: 1.0
+      });
+      state.hlsInstance = hls;
+      hls.loadSource(data.playlist);
+      hls.attachMedia(elements.video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        elements.statusOverlay.style.display = 'none';
+        elements.video.play().catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (evt, errData) => {
+        if (!errData.fatal) return;
+        if (errData.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        else if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+        else {
+          elements.statusOverlay.style.display = 'flex';
+          elements.statusMessage.textContent = '⚠️ Conversão falhou. Tente abrir no MPV.';
+          elements.fallbackActions.style.display = 'flex';
+        }
+      });
+    } else {
+      elements.video.src = data.playlist;
+      elements.video.play().catch(() => {});
+    }
+  } catch (err) {
+    elements.statusOverlay.style.display = 'flex';
+    elements.statusMessage.textContent = '⚠️ ' + err.message + ' — tente o MPV.';
+    elements.fallbackActions.style.display = 'flex';
+  }
+}
+
+async function playTorrentInMpv() {
+  const active = state.activeTorrent;
+  if (!active || active.file_index === null) {
+    showToast('⏳ Aguardando os metadados do torrent...');
+    return;
+  }
+  showToast('🚀 Abrindo no MPV...');
+  try {
+    const res = await apiFetch('/api/torrent/play-mpv', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: active.id,
+        file_index: active.file_index,
+        // A legenda escolhida na interface vai junto para o MPV
+        subtitle_source: state.activeSubtitle ? state.activeSubtitle.source : '',
+        subtitle_file: state.activeSubtitle ? state.activeSubtitle.file_index : 0,
+        subtitle_ref: state.activeSubtitle ? state.activeSubtitle.ref : ''
+      })
+    });
+    const data = await res.json();
+    showToast(data.status === 'ok' ? `🎬 ${data.message}` : `❌ ${data.message}`);
+  } catch (err) {
+    showToast('❌ Falha ao acionar o MPV.');
+  }
+}
+
+async function openTorrentFilesModal() {
+  const active = state.activeTorrent;
+  if (!active) return;
+  try {
+    const res = await apiFetch(`/api/torrent/files?id=${active.id}`);
+    const data = await res.json();
+    const files = data.files || [];
+    if (!files.length) {
+      showToast('⏳ Metadados ainda não chegaram.');
+      return;
+    }
+
+    elements.torrentModalTitle.textContent = 'Arquivos do torrent';
+    elements.torrentModalSubtitle.innerHTML =
+      `<p class="torrent-modal-summary">Escolha qual arquivo reproduzir. O escolhido passa a ter prioridade no download.</p>`;
+    elements.torrentModalList.innerHTML = files.map(f => `
+      <button class="torrent-option ${f.index === active.file_index ? 'active' : ''}" data-file-index="${f.index}" ${f.is_video ? '' : 'data-nonvideo="1"'}>
+        <span class="torrent-option-quality">${f.is_video ? '🎬' : '📄'}</span>
+        <span class="torrent-option-meta">
+          <span title="${f.path}">${f.name}</span>
+          <span>${f.size_human} • ${f.percent}% baixado</span>
+        </span>
+        <span class="torrent-option-go">${f.index === active.file_index ? '✓' : '▶'}</span>
+      </button>
+    `).join('');
+    elements.torrentModal.style.display = 'flex';
+  } catch (err) {
+    showToast('❌ Não foi possível listar os arquivos.');
+  }
+}
+
+async function selectTorrentFile(fileIndex) {
+  const active = state.activeTorrent;
+  if (!active) return;
+  elements.torrentModal.style.display = 'none';
+  try {
+    await apiFetch('/api/torrent/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: active.id, file_index: fileIndex })
+    });
+    active.file_index = fileIndex;
+    state.torrentAutoPlayed = true;
+    showToast('🧲 Priorizando o arquivo escolhido...');
+    playTorrentInBrowser();
+  } catch (err) {
+    showToast('❌ Falha ao trocar de arquivo.');
+  }
+}
+
+async function removeActiveTorrent() {
+  const active = state.activeTorrent;
+  if (!active) return;
+  if (!confirm(`Parar "${active.name}" e remover da sessão?`)) return;
+  const deleteFiles = confirm('Apagar também o que já foi baixado no disco?\n\nOK = apagar   |   Cancelar = manter os arquivos');
+
+  try {
+    await apiFetch('/api/torrent/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: active.id, delete_files: deleteFiles })
+    });
+  } catch (err) { /* segue removendo da interface */ }
+
+  stopTorrentPolling();
+  state.activeTorrent = null;
+  state.torrentAutoPlayed = false;
+  if (elements.torrentActiveBox) elements.torrentActiveBox.style.display = 'none';
+  if (state.activeChannel && state.activeChannel.isTorrent) stopCurrentPlayer();
+  showToast(deleteFiles ? '🗑️ Torrent e arquivos removidos.' : '⏹️ Torrent removido da sessão.');
+}
+
+// ------------------------------------------------------------ legendas
+async function openSubtitlesModal() {
+  const active = state.activeTorrent;
+  const item = state.activeChannel;
+  if (!elements.subtitlesModal) return;
+
+  elements.subtitlesModal.style.display = 'flex';
+  elements.subtitlesList.innerHTML = torrentLoadingHtml('Procurando legendas no torrent e no OpenSubtitles...');
+  elements.subtitlesModalInfo.innerHTML =
+    `<p class="torrent-modal-summary">${(item && item.name) || 'Filme atual'}</p>`;
+
+  const params = new URLSearchParams();
+  if (active) {
+    params.set('id', active.id);
+    if (active.file_index !== null && active.file_index !== undefined) {
+      params.set('file', active.file_index);
+    }
+  }
+  // O IMDb ID vem do TMDB; sem ele, busca pelo título
+  if (active && active.imdb_id) params.set('imdb_id', active.imdb_id);
+  if (active && active.tmdb_id) params.set('tmdb_id', active.tmdb_id);
+  if (active && active.title) params.set('title', active.title);
+  if (active && active.year) params.set('year', active.year);
+
+  try {
+    const res = await apiFetch(`/api/torrent/subtitles?${params.toString()}`);
+    const data = await res.json();
+    state.availableSubtitles = data.subtitles || [];
+    renderSubtitlesList(state.availableSubtitles, data.imdb_id);
+  } catch (err) {
+    elements.subtitlesList.innerHTML =
+      `<p class="torrent-modal-summary">❌ Falha ao buscar legendas: ${err.message}</p>`;
+  }
+}
+
+function renderSubtitlesList(legendas, imdbId) {
+  if (!legendas.length) {
+    elements.subtitlesList.innerHTML = `
+      <p class="torrent-modal-summary">
+        Nenhuma legenda encontrada.<br>
+        Torrents do YTS raramente trazem legenda embutida, e a busca online depende
+        do IMDb ID do filme${imdbId ? ` (usado: <strong>${imdbId}</strong>)` : ''}.<br>
+        Para mais resultados, configure <code>OPENSUBTITLES_API_KEY</code> no ambiente do servidor.
+      </p>`;
+    return;
+  }
+
+  const ativa = state.activeSubtitle;
+  elements.subtitlesList.innerHTML = `
+    <button class="torrent-option ${!ativa ? 'active' : ''}" data-sub-off="1">
+      <span class="torrent-option-quality">🚫</span>
+      <span class="torrent-option-meta"><span>Sem legenda</span><span>Desliga a faixa atual</span></span>
+      <span class="torrent-option-go">${!ativa ? '✓' : ''}</span>
+    </button>
+  ` + legendas.map(l => `
+    <button class="torrent-option ${ativa && ativa.id === l.id ? 'active' : ''}"
+            data-sub-id="${l.id}">
+      <span class="torrent-option-quality">${l.source === 'torrent' ? '📦' : '🌐'}</span>
+      <span class="torrent-option-meta">
+        <span title="${escapeAttr(l.name)}">${l.language_label}</span>
+        <span>${escapeAttr((l.name || '').slice(0, 60))}${l.downloads ? ' • ⬇ ' + l.downloads : ''}</span>
+      </span>
+      <span class="torrent-option-go">${ativa && ativa.id === l.id ? '✓' : '▶'}</span>
+    </button>
+  `).join('');
+}
+
+function subtitleUrl(legenda) {
+  if (legenda.source === 'torrent') {
+    return `/api/torrent/subtitle?source=torrent&id=${state.activeTorrent.id}&file=${legenda.file_index}`;
+  }
+  return `/api/torrent/subtitle?source=${encodeURIComponent(legenda.source)}&ref=${encodeURIComponent(legenda.ref)}`;
+}
+
+function applySubtitle(legenda) {
+  const video = elements.video;
+  if (!video) return;
+
+  // Remove faixas anteriores para não empilhar legenda sobre legenda
+  video.querySelectorAll('track').forEach(t => t.remove());
+  for (let i = 0; i < video.textTracks.length; i++) {
+    video.textTracks[i].mode = 'disabled';
+  }
+
+  if (!legenda) {
+    state.activeSubtitle = null;
+    if (elements.subtitlesBtnLabel) elements.subtitlesBtnLabel.textContent = 'Legendas';
+    showToast('🚫 Legenda desativada');
+    return;
+  }
+
+  const track = document.createElement('track');
+  track.kind = 'subtitles';
+  track.label = legenda.language_label;
+  track.srclang = (legenda.language || 'pt').split('-')[0];
+  track.src = subtitleUrl(legenda);
+  track.default = true;
+  video.appendChild(track);
+
+  // O navegador só ativa a faixa depois de carregar o arquivo
+  const ativar = () => {
+    for (let i = 0; i < video.textTracks.length; i++) {
+      video.textTracks[i].mode = video.textTracks[i].label === legenda.language_label ? 'showing' : 'disabled';
+    }
+  };
+  track.addEventListener('load', ativar);
+  setTimeout(ativar, 400);
+
+  state.activeSubtitle = legenda;
+  if (elements.subtitlesBtnLabel) elements.subtitlesBtnLabel.textContent = legenda.language_label.split(' ')[0];
+  showToast(`💬 Legenda ativada: ${legenda.language_label}`);
+}
+
+function initSubtitleEvents() {
+  if (elements.subtitlesBtn) elements.subtitlesBtn.addEventListener('click', openSubtitlesModal);
+  if (elements.closeSubtitlesBtn) {
+    elements.closeSubtitlesBtn.addEventListener('click', () => {
+      elements.subtitlesModal.style.display = 'none';
+    });
+  }
+  if (elements.subtitlesModal) {
+    elements.subtitlesModal.addEventListener('click', (e) => {
+      if (e.target === elements.subtitlesModal) elements.subtitlesModal.style.display = 'none';
+    });
+  }
+  if (elements.subtitlesList) {
+    elements.subtitlesList.addEventListener('click', (e) => {
+      const btn = e.target.closest('.torrent-option');
+      if (!btn) return;
+      elements.subtitlesModal.style.display = 'none';
+
+      if (btn.dataset.subOff) {
+        applySubtitle(null);
+        renderSubtitlesList(state.availableSubtitles);
+        return;
+      }
+      const legenda = state.availableSubtitles.find(l => l.id === btn.dataset.subId);
+      if (legenda) applySubtitle(legenda);
+    });
+  }
+}
+
+// ------------------------------------------------- integração com o Cinema VOD
+async function findTorrentForVodItem(item) {
+  const isSeries = item.type === 'series' || item.type === 'tv';
+  const mediaType = isSeries ? 'series' : 'movie';
+  showToast('🧲 Procurando torrents deste título...');
+
+  try {
+    let movies = [];
+
+    // Casar pelo IMDb ID é bem mais preciso que por nome (YTS para filme, EZTV para série)
+    const detRes = await apiFetch(`/api/vod/details?id=${item.tmdb_id || item.id}&type=${isSeries ? 'tv' : 'movie'}`);
+    const det = await detRes.json();
+    const imdbId = det.details && det.details.imdb_id;
+    if (imdbId) {
+      const res = await apiFetch(`/api/torrent/search?imdb_id=${encodeURIComponent(imdbId)}&type=${mediaType}`);
+      movies = (await res.json()).movies || [];
+    }
+
+    if (!movies.length) {
+      const title = item.original_title || item.name || item.title;
+      const res = await apiFetch(
+        `/api/torrent/search?q=${encodeURIComponent(title)}&type=${mediaType}&min_seeds=1`
+      );
+      movies = (await res.json()).movies || [];
+    }
+
+    if (!movies.length) {
+      showToast('⚠️ Nenhum torrent encontrado para este título. Tente o nome em inglês na aba Torrent.');
+      return;
+    }
+
+    if (elements.vodDetailsModal) elements.vodDetailsModal.style.display = 'none';
+
+    // Série tem vários episódios; filme normalmente vem num item só com várias qualidades
+    if (isSeries || movies.length > 1) {
+      openTorrentResultsList(
+        movies,
+        item.name || item.title,
+        isSeries
+          ? 'Episódios e temporadas encontrados. Os de mais seeds baixam mais rápido.'
+          : 'Versões encontradas nos indexadores, ordenadas por seeds.'
+      );
+    } else {
+      openTorrentOptions(movies[0]);
+    }
+  } catch (err) {
+    showToast('❌ Falha na busca de torrents: ' + err.message);
+  }
+}
+
+// ------------------------------------------------------------ eventos
+function initTorrentEvents() {
+  initSubtitleEvents();
+  if (elements.viewTorrentBtn) elements.viewTorrentBtn.addEventListener('click', showTorrentView);
+  if (elements.sidebarTorrentItem) elements.sidebarTorrentItem.addEventListener('click', showTorrentView);
+
+  const submitMagnet = () => {
+    const value = elements.torrentMagnetInput.value.trim();
+    if (!value) return;
+    startTorrent(value, { title: 'Torrent manual' });
+    elements.torrentMagnetInput.value = '';
+  };
+
+  if (elements.torrentAddBtn) elements.torrentAddBtn.addEventListener('click', submitMagnet);
+  if (elements.torrentMagnetInput) {
+    elements.torrentMagnetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submitMagnet(); }
+    });
+    // Colar um magnet já dispara a reprodução
+    elements.torrentMagnetInput.addEventListener('paste', (e) => {
+      const text = (e.clipboardData || window.clipboardData).getData('text') || '';
+      if (text.trim().startsWith('magnet:')) {
+        e.preventDefault();
+        elements.torrentMagnetInput.value = text.trim();
+        submitMagnet();
+      }
+    });
+  }
+
+  if (elements.torrentChips) {
+    elements.torrentChips.addEventListener('click', (e) => {
+      const chip = e.target.closest('.torrent-chip');
+      if (!chip) return;
+      elements.torrentChips.querySelectorAll('.torrent-chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      state.torrentKind = chip.dataset.kind;
+      refreshTorrentCatalog();
+    });
+  }
+
+  if (elements.torrentMinSeeds) {
+    elements.torrentMinSeeds.value = String(state.torrentMinSeeds);
+    elements.torrentMinSeeds.addEventListener('change', (e) => {
+      state.torrentMinSeeds = parseInt(e.target.value, 10) || 0;
+      refreshTorrentCatalog();
+    });
+  }
+
+  if (elements.torrentPlayWebBtn) elements.torrentPlayWebBtn.addEventListener('click', () => {
+    state.torrentAutoPlayed = true;
+    playTorrentInBrowser();
+  });
+  if (elements.torrentPlayMpvBtn) elements.torrentPlayMpvBtn.addEventListener('click', playTorrentInMpv);
+  if (elements.torrentFilesBtn) elements.torrentFilesBtn.addEventListener('click', openTorrentFilesModal);
+  if (elements.torrentRemoveBtn) elements.torrentRemoveBtn.addEventListener('click', removeActiveTorrent);
+
+  if (elements.closeTorrentModalBtn) {
+    elements.closeTorrentModalBtn.addEventListener('click', () => {
+      elements.torrentModal.style.display = 'none';
+    });
+  }
+  if (elements.torrentModal) {
+    elements.torrentModal.addEventListener('click', (e) => {
+      if (e.target === elements.torrentModal) elements.torrentModal.style.display = 'none';
+    });
+  }
+
+  // Cliques nas opções do modal (qualidades ou arquivos internos)
+  if (elements.torrentModalList) {
+    elements.torrentModalList.addEventListener('click', (e) => {
+      const btn = e.target.closest('.torrent-option');
+      if (!btn) return;
+
+      if (btn.dataset.fileIndex !== undefined) {
+        selectTorrentFile(parseInt(btn.dataset.fileIndex, 10));
+        return;
+      }
+      const magnet = btn.dataset.magnet ? decodeURIComponent(btn.dataset.magnet) : '';
+      const label = btn.dataset.label ? decodeURIComponent(btn.dataset.label) : 'Torrent';
+      if (magnet) {
+        const ds = elements.torrentModalList.dataset;
+        startTorrent(magnet, {
+          title: label,
+          poster: ds.poster || '',
+          movieTitle: ds.movieTitle || '',
+          year: ds.year || '',
+          imdb_id: ds.imdb || '',
+          tmdb_id: ds.tmdb || ''
+        });
+      }
+    });
+  }
+
+  if (elements.vodDetailsTorrentBtn) {
+    elements.vodDetailsTorrentBtn.addEventListener('click', () => {
+      if (state.pendingVodDetailItem) findTorrentForVodItem(state.pendingVodDetailItem);
+    });
+  }
+}
+
 let toastTimeout = null;
-function showToast(msg) {
+function showToast(msg, type) {
+  // O tipo é deduzido do emoji quando não vem explícito, para que todas as
+  // chamadas existentes já ganhem a cor certa.
+  if (!type) {
+    if (msg.startsWith('❌')) type = 'error';
+    else if (msg.startsWith('⚠️') || msg.startsWith('⏳')) type = 'warn';
+    else if (msg.startsWith('✅') || msg.startsWith('🎬') || msg.startsWith('⚡')) type = 'success';
+    else type = 'info';
+  }
+
   elements.toast.textContent = msg;
+  elements.toast.className = `toast toast-${type}`;
   elements.toast.style.display = 'block';
   if (toastTimeout) clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => {
     elements.toast.style.display = 'none';
-  }, 3200);
+  }, type === 'error' ? 6000 : (type === 'warn' ? 4800 : 3200));
 }

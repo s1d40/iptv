@@ -34,7 +34,7 @@ def stop_mpv():
         except Exception:
             pass
 
-def launch_mpv_async(stream_url, channel_name="IPTV Stream"):
+def launch_mpv_async(stream_url, channel_name="IPTV Stream", subtitle_url=""):
     """
     Inicia o MPV em processo único gerenciado, fechando instâncias anteriores
     e configurando fechamento automático ao término ou erro do stream.
@@ -62,8 +62,17 @@ def launch_mpv_async(stream_url, channel_name="IPTV Stream"):
                 "--demuxer-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
                 "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
                 "--autofit=70%x70%",
-                stream_url
+                "--slang=por,pob,pt,pt-BR,eng,en",  # Prioriza legendas em Português / Inglês
+                "--alang=por,pob,pt,pt-BR,eng,en",  # Prioriza áudio em Português / Inglês
+                "--sub-auto=fuzzy",                 # Carrega legendas automaticamente
+                "--sub-visibility=yes"
             ]
+
+            # Legenda escolhida na interface web (o MPV baixa direto do servidor)
+            if subtitle_url:
+                cmd.append(f"--sub-file={subtitle_url}")
+
+            cmd.append(stream_url)
 
             with MPV_LOCK:
                 CURRENT_MPV_PROCESS = subprocess.Popen(

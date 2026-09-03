@@ -5,7 +5,7 @@ Dispatcher e Roteador de Endpoints de API REST do IPTV Hub.
 import os
 import time
 import urllib.parse
-from core.config import TRANSCODE_BASE_DIR
+from core.config import TRANSCODE_BASE_DIR, PORT
 from core.playlists import (
     get_all_playlists,
     fetch_playlist_content,
@@ -23,6 +23,7 @@ from core.health import (
 )
 from core.stream import (
     handle_proxy_request,
+    stream_proxy,
     probe_stream,
     start_or_get_transcoder,
     stop_transcoder_session,
@@ -51,6 +52,31 @@ from core.auth import (
     logout,
     get_token_from_request
 )
+from core.torrent import (
+    availability_info as torrent_availability,
+    add_torrent,
+    list_files as torrent_list_files,
+    list_torrents,
+    pick_best_video,
+    select_file as torrent_select_file,
+    get_status as torrent_status,
+    remove_torrent,
+    serve_torrent_stream,
+    build_stream_url,
+    STREAM_TOKEN,
+    search_movies,
+    search_by_imdb,
+    popular_movies,
+    search_everywhere,
+    top_seeded,
+    series_by_imdb,
+    yify_smart_search,
+    list_subtitles,
+    read_torrent_subtitle,
+    download_online_subtitle,
+    TorrentUnavailable
+)
+from core.torrent.playback import analyze as analyze_torrent_playback
 
 def handle_api_get(handler, path, query, head_only=False):
     """
@@ -150,8 +176,13 @@ def handle_api_get(handler, path, query, head_only=False):
         if not target_url:
             handler.send_error_json("Parâmetro url obrigatório", status_code=400, head_only=head_only)
             return True
+        mode = query.get("mode", ["live"])[0]
+        copy_video = query.get("copy_video", ["0"])[0] in ("1", "true", "yes")
+        copy_audio = query.get("copy_audio", ["0"])[0] in ("1", "true", "yes")
         try:
-            session_hash, _ = start_or_get_transcoder(target_url)
+            session_hash, _ = start_or_get_transcoder(
+                target_url, mode=mode, copy_video=copy_video, copy_audio=copy_audio
+            )
             playlist_url = f"/api/transcode/file/{session_hash}/live.m3u8"
             handler.send_json_response({
                 "status": "ok",
@@ -202,24 +233,9 @@ def handle_api_get(handler, path, query, head_only=False):
         if not target_url:
             handler.send_error_json("URL parameter required", status_code=400, head_only=head_only)
             return True
-        try:
-            status_code, content_type, raw_data = handle_proxy_request(target_url, client_headers=handler.headers)
-            handler.send_response(status_code)
-            handler.send_header("Content-Type", content_type)
-            handler.send_header("Content-Length", str(len(raw_data)))
-            handler.send_cors_headers()
-            handler.end_headers()
-            if not head_only:
-                handler.wfile.write(raw_data)
-        except Exception as e:
-            err_bytes = f"Proxy error: {e}".encode("utf-8")
-            handler.send_response(502)
-            handler.send_header("Content-Type", "text/plain; charset=utf-8")
-            handler.send_header("Content-Length", str(len(err_bytes)))
-            handler.send_cors_headers()
-            handler.end_headers()
-            if not head_only:
-                handler.wfile.write(err_bytes)
+        # stream_proxy repassa em blocos: um TS ao vivo é infinito e não pode
+        # ser bufferizado, e o Range precisa chegar inteiro ao player.
+        stream_proxy(handler, target_url, head_only=head_only)
         return True
 
     # 10. Cinema On-Demand (TMDB + VidSrc, Videasy, VidKing, MultiEmbed)
@@ -306,6 +322,253 @@ def handle_api_get(handler, path, query, head_only=False):
             "episode": episode,
             "embed_url": embed
         }, head_only=head_only)
+        return True
+
+    # 11. Torrent: Engine, Busca em Indexador, Status e Streaming com Range
+    elif path == "/api/torrent/engine":
+        handler.send_json_response({"status": "ok", "engine": torrent_availability()}, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/search":
+        q = query.get("q", [""])[0].strip()
+        imdb_id = query.get("imdb_id", [""])[0].strip()
+        media_type = query.get("type", ["all"])[0]
+        min_seeds = int(query.get("min_seeds", ["0"])[0])
+        limit = int(query.get("limit", ["60"])[0])
+        only_yts = query.get("source", ["all"])[0] == "yts"
+        sources = {}
+
+        try:
+            if imdb_id:
+                # Filme: YTS casa pelo IMDb. Série: EZTV lista os episódios.
+                results = search_by_imdb(imdb_id)
+                if media_type in ("all", "series"):
+                    results = results + series_by_imdb(imdb_id)
+            elif q:
+                results = (
+                    search_movies(q, limit=limit)
+                    if only_yts
+                    else search_everywhere(q, media_type=media_type, min_seeds=min_seeds,
+                                           limit=limit, status=sources)
+                )
+            else:
+                kind = {"movie": "movies", "series": "series"}.get(media_type, "all")
+                results = top_seeded(kind=kind, limit=limit, status=sources)
+        except Exception as e:
+            handler.send_error_json(f"Falha na busca de torrents: {e}", status_code=502, head_only=head_only)
+            return True
+
+        handler.send_json_response({
+            "status": "ok",
+            "query": q or imdb_id,
+            "type": media_type,
+            "total": len(results),
+            "sources": sources,
+            "movies": results
+        }, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/top":
+        # Lista "mais peers": Top 100 do TPB por categoria + populares do YTS
+        kind = query.get("kind", ["all"])[0]
+        limit = int(query.get("limit", ["60"])[0])
+        min_seeds = int(query.get("min_seeds", ["0"])[0])
+        sources = {}
+        try:
+            results = top_seeded(kind=kind, limit=limit, status=sources)
+            if min_seeds:
+                results = [r for r in results if r.get("best_seeds", 0) >= min_seeds]
+        except Exception as e:
+            handler.send_error_json(f"Falha ao montar a lista: {e}", status_code=502, head_only=head_only)
+            return True
+        handler.send_json_response({
+            "status": "ok",
+            "kind": kind,
+            "total": len(results),
+            "sources": sources,
+            "movies": results
+        }, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/list":
+        handler.send_json_response({"status": "ok", "torrents": list_torrents()}, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/status":
+        tid = query.get("id", [""])[0]
+        if not tid:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400, head_only=head_only)
+            return True
+        try:
+            handler.send_json_response({"status": "ok", "torrent": torrent_status(tid)}, head_only=head_only)
+        except KeyError:
+            handler.send_error_json("Torrent não encontrado na sessão", status_code=404, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/files":
+        tid = query.get("id", [""])[0]
+        if not tid:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400, head_only=head_only)
+            return True
+        try:
+            files = torrent_list_files(tid)
+            handler.send_json_response({
+                "status": "ok",
+                "id": tid,
+                "files": files,
+                "suggested": pick_best_video(files)
+            }, head_only=head_only)
+        except KeyError:
+            handler.send_error_json("Torrent não encontrado na sessão", status_code=404, head_only=head_only)
+        except Exception as e:
+            handler.send_error_json(str(e), status_code=409, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/playback":
+        tid = query.get("id", [""])[0]
+        file_index = int(query.get("file", ["0"])[0])
+        if not tid:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400, head_only=head_only)
+            return True
+        try:
+            info = analyze_torrent_playback(tid, file_index)
+            info["stream_url"] = build_stream_url(tid, file_index)
+            handler.send_json_response({"status": "ok", "playback": info}, head_only=head_only)
+        except KeyError:
+            handler.send_error_json("Torrent não encontrado na sessão", status_code=404, head_only=head_only)
+        except Exception as e:
+            handler.send_error_json(str(e), status_code=409, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/yify":
+        # Acervo YIFY offline (10 mil filmes), com seeds consultados ao vivo
+        from core.torrent import yify_catalog
+        q = query.get("q", [""])[0].strip()
+        page = int(query.get("page", ["1"])[0])
+        limit = int(query.get("limit", ["60"])[0])
+        try:
+            if q:
+                results = yify_smart_search(q, limit=limit)
+            else:
+                results = yify_catalog.browse(page=page, limit=limit)
+        except Exception as e:
+            handler.send_error_json(f"Falha no acervo YIFY: {e}", status_code=500, head_only=head_only)
+            return True
+        handler.send_json_response({
+            "status": "ok",
+            "query": q,
+            "page": page,
+            "total": len(results),
+            "catalog": yify_catalog.catalog_stats(),
+            "movies": results
+        }, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/subtitles":
+        # Lista legendas: as de dentro do torrent + OpenSubtitles pelo IMDb
+        tid = query.get("id", [""])[0]
+        file_index = query.get("file", [""])[0]
+        imdb_id = query.get("imdb_id", [""])[0]
+        title = query.get("title", [""])[0]
+        year = query.get("year", [""])[0]
+
+        # Sem IMDb ID explícito, tenta descobrir pelo TMDB (o front manda tmdb_id)
+        tmdb_id = query.get("tmdb_id", [""])[0]
+        if not imdb_id and tmdb_id:
+            try:
+                details = get_tmdb_details("movie", tmdb_id)
+                imdb_id = (details or {}).get("imdb_id", "")
+            except Exception:
+                imdb_id = ""
+
+        try:
+            legendas = list_subtitles(
+                tid=tid or None,
+                file_index=int(file_index) if file_index else None,
+                imdb_id=imdb_id or None,
+                title=title or None,
+                year=year or None
+            )
+        except Exception as e:
+            handler.send_error_json(f"Falha ao listar legendas: {e}", status_code=502, head_only=head_only)
+            return True
+
+        handler.send_json_response({
+            "status": "ok",
+            "imdb_id": imdb_id,
+            "total": len(legendas),
+            "subtitles": legendas
+        }, head_only=head_only)
+        return True
+
+    elif path == "/api/torrent/subtitle":
+        # Entrega a legenda escolhida já convertida em WebVTT
+        source = query.get("source", [""])[0]
+        try:
+            if source == "torrent":
+                tid = query.get("id", [""])[0]
+                file_index = int(query.get("file", ["0"])[0])
+                vtt = read_torrent_subtitle(tid, file_index)
+            else:
+                ref = query.get("ref", [""])[0]
+                if not ref:
+                    handler.send_error_json("Parâmetro ref obrigatório", status_code=400, head_only=head_only)
+                    return True
+                vtt = download_online_subtitle(source, ref)
+        except Exception as e:
+            handler.send_error_json(f"Não foi possível obter a legenda: {e}", status_code=502, head_only=head_only)
+            return True
+
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/vtt; charset=utf-8")
+        handler.send_header("Content-Length", str(len(vtt)))
+        handler.send_header("Cache-Control", "public, max-age=3600")
+        handler.send_cors_headers()
+        handler.end_headers()
+        if not head_only:
+            handler.wfile.write(vtt)
+        return True
+
+    elif path == "/api/torrent/transcode":
+        tid = query.get("id", [""])[0]
+        file_index = int(query.get("file", ["0"])[0])
+        if not tid:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400, head_only=head_only)
+            return True
+        try:
+            info = analyze_torrent_playback(tid, file_index)
+            # FFmpeg lê o próprio servidor: precisa da URL absoluta com token interno
+            source = build_stream_url(tid, file_index, with_token=True, host=f"127.0.0.1:{PORT}")
+            session_hash, _ = start_or_get_transcoder(
+                source,
+                mode="vod",
+                copy_video=bool(info.get("copy_video")),
+                copy_audio=bool(info.get("copy_audio"))
+            )
+            handler.send_json_response({
+                "status": "ok",
+                "session": session_hash,
+                "playlist": f"/api/transcode/file/{session_hash}/live.m3u8",
+                "playback": info
+            }, head_only=head_only)
+        except KeyError:
+            handler.send_error_json("Torrent não encontrado na sessão", status_code=404, head_only=head_only)
+        except Exception as e:
+            handler.send_error_json(str(e), status_code=500, head_only=head_only)
+        return True
+
+    elif path.startswith("/api/torrent/stream/"):
+        parts = [p for p in path.split("/")[4:] if p]
+        if len(parts) >= 2:
+            tid = parts[0]
+            try:
+                file_index = int(parts[1])
+            except ValueError:
+                handler.send_error_json("Índice de arquivo inválido", status_code=400, head_only=head_only)
+                return True
+            serve_torrent_stream(handler, tid, file_index, head_only=head_only)
+            return True
+        handler.send_error_json("Use /api/torrent/stream/<id>/<indice>", status_code=400, head_only=head_only)
         return True
 
     return False
@@ -437,6 +700,111 @@ def handle_api_post(handler, path, data):
     elif path == "/api/mpv/stop":
         stop_mpv()
         handler.send_json_response({"status": "ok", "message": "MPV fechado"})
+        return True
+
+    # 8. Torrent: adicionar magnet, escolher arquivo, abrir no MPV e remover
+    elif path == "/api/torrent/add":
+        source = (data.get("source") or data.get("magnet") or "").strip()
+        if not source:
+            handler.send_error_json("Informe um magnet link, URL .torrent ou infohash.", status_code=400)
+            return True
+        try:
+            tid = add_torrent(source, wait_metadata=float(data.get("wait", 10)))
+        except TorrentUnavailable as e:
+            handler.send_json_response({
+                "status": "error",
+                "message": str(e),
+                "engine": torrent_availability()
+            }, status_code=503)
+            return True
+        except Exception as e:
+            handler.send_error_json(f"Não foi possível adicionar o torrent: {e}", status_code=400)
+            return True
+
+        response = {"status": "ok", "id": tid, "torrent": torrent_status(tid)}
+        try:
+            files = torrent_list_files(tid)
+            response["files"] = files
+            best = pick_best_video(files)
+            if best:
+                torrent_select_file(tid, best["index"])
+                response["selected"] = best
+                response["stream_url"] = build_stream_url(tid, best["index"])
+                response["torrent"] = torrent_status(tid)
+        except Exception:
+            # Magnet sem metadados ainda: a interface faz polling em /api/torrent/status
+            response["files"] = []
+        handler.send_json_response(response)
+        return True
+
+    elif path == "/api/torrent/select":
+        tid = data.get("id", "")
+        file_index = data.get("file_index")
+        if not tid or file_index is None:
+            handler.send_error_json("Parâmetros id e file_index são obrigatórios", status_code=400)
+            return True
+        try:
+            torrent_select_file(tid, int(file_index))
+            handler.send_json_response({
+                "status": "ok",
+                "stream_url": build_stream_url(tid, int(file_index)),
+                "torrent": torrent_status(tid)
+            })
+        except KeyError:
+            handler.send_error_json("Torrent não encontrado na sessão", status_code=404)
+        except Exception as e:
+            handler.send_error_json(str(e), status_code=400)
+        return True
+
+    elif path == "/api/torrent/play-mpv":
+        tid = data.get("id", "")
+        file_index = int(data.get("file_index", 0))
+        if not tid:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400)
+            return True
+        try:
+            torrent_select_file(tid, file_index)
+            info = torrent_status(tid)
+            name = info.get("file_name") or info.get("name") or "Torrent"
+            # O MPV não carrega o cookie de sessão: usa token interno de stream
+            url = build_stream_url(tid, file_index, with_token=True, host=f"127.0.0.1:{PORT}")
+
+            # Legenda escolhida na interface segue junto para o MPV
+            subtitle_url = ""
+            sub_source = data.get("subtitle_source", "")
+            if sub_source:
+                params = {"source": sub_source, "k": STREAM_TOKEN}
+                if sub_source == "torrent":
+                    params.update({"id": tid, "file": str(data.get("subtitle_file", 0))})
+                else:
+                    params["ref"] = str(data.get("subtitle_ref", ""))
+                subtitle_url = f"http://127.0.0.1:{PORT}/api/torrent/subtitle?{urllib.parse.urlencode(params)}"
+
+            launch_mpv_async(url, channel_name=name, subtitle_url=subtitle_url)
+            handler.send_json_response({
+                "status": "ok",
+                "url": url,
+                "subtitle_url": subtitle_url,
+                "message": f"MPV iniciado para {name}"
+            })
+        except KeyError:
+            handler.send_error_json("Torrent não encontrado na sessão", status_code=404)
+        except Exception as e:
+            handler.send_error_json(str(e), status_code=400)
+        return True
+
+    elif path == "/api/torrent/remove":
+        tid = data.get("id", "")
+        delete_files = bool(data.get("delete_files", False))
+        if not tid:
+            handler.send_error_json("Parâmetro id obrigatório", status_code=400)
+            return True
+        removed = remove_torrent(tid, delete_files=delete_files)
+        handler.send_json_response({
+            "status": "ok" if removed else "not_found",
+            "removed": removed,
+            "deleted_files": delete_files and removed
+        })
         return True
 
     return False

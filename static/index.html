@@ -58,6 +58,12 @@
           <span class="btn-label">Cinema VOD</span>
         </button>
 
+        <!-- Modo Torrent (libtorrent + YTS) -->
+        <button id="viewTorrentBtn" class="action-btn" title="Assistir filmes via torrent (magnet link ou busca)">
+          <span class="icon">🧲</span>
+          <span class="btn-label">Torrent</span>
+        </button>
+
         <!-- Favoritos -->
         <button id="viewFavoritesBtn" class="action-btn" title="Ver meus canais e filmes favoritos">
           <span class="icon">⭐</span>
@@ -149,6 +155,18 @@
           <span class="badge-active-purple" style="font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 700;">VOD</span>
         </div>
 
+        <!-- Seção Hero: Torrent -->
+        <div class="sidebar-hero-item torrent-hero-item" id="sidebarTorrentItem" style="margin-top: 6px; cursor: pointer;">
+          <div class="hero-item-content">
+            <span class="hero-icon">🧲</span>
+            <div class="hero-text">
+              <strong>Torrent</strong>
+              <small id="sidebarTorrentCount">Magnet + busca de filmes</small>
+            </div>
+          </div>
+          <span class="badge-active-orange" style="font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; background: rgba(249, 115, 22, 0.15); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.35); font-weight: 700;">P2P</span>
+        </div>
+
         <!-- Seção Hero: Histórico / Recentes -->
         <div class="sidebar-hero-item recents-hero-item" id="sidebarRecentsItem" style="margin-top: 6px; cursor: pointer;">
           <div class="hero-item-content">
@@ -221,6 +239,75 @@
             </div>
 
             <!-- Barra de Progresso de Sincronização da Nossa TV (quando em execução) -->
+            <!-- Painel do Player Torrent -->
+            <div id="torrentPanel" class="torrent-panel" style="display: none;">
+              <div class="torrent-panel-row">
+                <div class="torrent-magnet-box">
+                  <span class="torrent-magnet-icon">🧲</span>
+                  <input type="text" id="torrentMagnetInput" class="torrent-magnet-input"
+                         placeholder="Cole aqui um magnet link, URL de .torrent ou infohash e aperte Enter"
+                         autocomplete="off" spellcheck="false">
+                  <button id="torrentAddBtn" class="btn-torrent-add">Assistir</button>
+                </div>
+                <div id="torrentEngineStatus" class="torrent-engine-status" title="Estado da engine libtorrent">
+                  <span class="engine-dot"></span>
+                  <span id="torrentEngineText">Verificando engine...</span>
+                </div>
+              </div>
+
+              <!-- Filtros de catálogo -->
+              <div class="torrent-filter-row">
+                <div class="torrent-chips" id="torrentChips">
+                  <button class="torrent-chip active" data-kind="all" title="Tudo que está com mais gente compartilhando agora">🔥 Mais peers</button>
+                  <button class="torrent-chip" data-kind="movies" title="Filmes ordenados por seeds">🎬 Filmes</button>
+                  <button class="torrent-chip" data-kind="series" title="Séries e episódios ordenados por seeds">📺 Séries</button>
+                  <button class="torrent-chip" data-kind="yify" title="Acervo YIFY offline: 10.255 filmes, seeds consultados ao vivo nos trackers">📀 Acervo YIFY</button>
+                </div>
+                <label class="torrent-seed-filter" title="Esconde torrents com poucos seeds (que baixam devagar ou nem começam)">
+                  <span>Mínimo de seeds</span>
+                  <select id="torrentMinSeeds" class="toolbar-dropdown">
+                    <option value="0">Todos</option>
+                    <option value="10" selected>10+</option>
+                    <option value="50">50+</option>
+                    <option value="200">200+</option>
+                  </select>
+                </label>
+              </div>
+
+              <div id="torrentEngineWarning" class="torrent-engine-warning" style="display: none;">
+                <strong>Engine de torrent indisponível.</strong>
+                <span id="torrentEngineWarningMsg"></span>
+                <code id="torrentInstallCmd">pip install --user libtorrent</code>
+              </div>
+
+              <!-- Download ativo -->
+              <div id="torrentActiveBox" class="torrent-active-box" style="display: none;">
+                <div class="torrent-active-head">
+                  <div class="torrent-active-title">
+                    <span id="torrentActiveName" class="torrent-active-name">Aguardando metadados...</span>
+                    <span id="torrentActiveState" class="torrent-state-pill">DHT</span>
+                  </div>
+                  <div class="torrent-active-actions">
+                    <button id="torrentPlayWebBtn" class="btn-torrent-mini primary" title="Tocar no player do navegador">▶ Navegador</button>
+                    <button id="torrentPlayMpvBtn" class="btn-torrent-mini" title="Abrir no MPV (aguenta MKV, HEVC e DTS)">🚀 MPV</button>
+                    <button id="torrentFilesBtn" class="btn-torrent-mini" title="Escolher outro arquivo do torrent">📂 Arquivos</button>
+                    <button id="torrentRemoveBtn" class="btn-torrent-mini danger" title="Parar e remover da sessão">✕</button>
+                  </div>
+                </div>
+                <div class="torrent-progress-track">
+                  <div id="torrentProgressFill" class="torrent-progress-fill" style="width: 0%;"></div>
+                  <div id="torrentBufferMark" class="torrent-buffer-mark" style="display: none;"></div>
+                </div>
+                <div class="torrent-stats-strip">
+                  <span class="torrent-stat" id="torrentStatPercent">0%</span>
+                  <span class="torrent-stat" id="torrentStatSpeed">⬇ 0 B/s</span>
+                  <span class="torrent-stat" id="torrentStatPeers">👥 0 peers</span>
+                  <span class="torrent-stat" id="torrentStatSize">0 B</span>
+                  <span class="torrent-stat ready" id="torrentStatReady" style="display: none;">✅ Pronto para assistir</span>
+                </div>
+              </div>
+            </div>
+
             <div id="tvSyncProgressContainer" class="scan-progress-container" style="display: none;">
               <div class="scan-progress-info">
                 <div class="progress-left">
@@ -433,6 +520,10 @@
                   <select id="vodEpisodeSelect" class="toolbar-dropdown" style="height: 24px; font-size: 0.72rem; padding: 0 4px;"></select>
                 </div>
               </div>
+              <button id="vodSubtitleHelpBtn" class="btn-ctrl" style="background: rgba(255, 255, 255, 0.08); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.15); padding: 3px 8px; font-size: 0.72rem; border-radius: 5px; cursor: pointer; flex-shrink: 0;" title="Instruções para ativar Legendas PT-BR">
+                <span class="icon">💬</span>
+                <span>Legendas</span>
+              </button>
               <button id="vodFullscreenBtn" class="btn-ctrl primary" style="background: linear-gradient(135deg, #9333ea, #3b82f6); color: #fff; border: none; padding: 3px 8px; font-weight: 700; font-size: 0.72rem; border-radius: 5px; cursor: pointer; flex-shrink: 0;" title="Assistir em Tela Cheia (F)">
                 <span class="icon">⛶</span>
                 <span>Tela Cheia</span>
@@ -495,6 +586,11 @@
                 <button id="aspectRatioBtn" class="btn-ctrl" title="Ajustar Proporção da Tela (16:9 / Ajustar / Preencher / 4:3)">
                   <span class="icon">📐</span>
                   <span id="aspectRatioLabel">16:9</span>
+                </button>
+
+                <button id="subtitlesBtn" class="btn-ctrl" title="Legendas (do torrent e do OpenSubtitles)" style="display: none;">
+                  <span class="icon">💬</span>
+                  <span id="subtitlesBtnLabel">Legendas</span>
                 </button>
 
                 <button id="pipBtn" class="btn-ctrl" title="Picture-in-Picture (Janela Flutuante)">
@@ -631,6 +727,10 @@
             <span class="shortcut-desc">Canal Anterior / Próximo</span>
           </div>
           <div class="shortcut-item">
+            <div class="shortcut-keys"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></div>
+            <span class="shortcut-desc">Nossa TV / Cinema VOD / Torrent</span>
+          </div>
+          <div class="shortcut-item">
             <div class="shortcut-keys"><kbd>/</kbd></div>
             <span class="shortcut-desc">Focar na Caixa de Busca</span>
           </div>
@@ -667,6 +767,10 @@
                 <span class="icon">▶</span>
                 <span>Assistir Agora</span>
               </button>
+              <button id="vodDetailsTorrentBtn" class="btn-torrent-hero" title="Procurar este filme em torrent (YTS) e assistir em 1080p/4K">
+                <span class="icon">🧲</span>
+                <span>Ver via Torrent</span>
+              </button>
               <button id="vodDetailsFavBtn" class="btn-fav-hero">
                 <span class="icon">⭐</span>
                 <span>Favoritar</span>
@@ -682,6 +786,40 @@
     </div>
   </div>
 
+  <!-- Modal de Seleção de Torrent (qualidades e arquivos internos) -->
+  <div id="torrentModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card torrent-modal-card">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+          <span style="font-size: 1.3rem;">🧲</span>
+          <h3 id="torrentModalTitle" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Escolher torrent</h3>
+        </div>
+        <button id="closeTorrentModalBtn" class="close-btn">&times;</button>
+      </div>
+      <div class="modal-body torrent-modal-body">
+        <div id="torrentModalSubtitle" class="torrent-modal-subtitle"></div>
+        <div id="torrentModalList" class="torrent-option-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Seleção de Legendas -->
+  <div id="subtitlesModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card torrent-modal-card">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+          <span style="font-size: 1.3rem;">💬</span>
+          <h3>Legendas</h3>
+        </div>
+        <button id="closeSubtitlesBtn" class="close-btn">&times;</button>
+      </div>
+      <div class="modal-body torrent-modal-body">
+        <div id="subtitlesModalInfo" class="torrent-modal-subtitle"></div>
+        <div id="subtitlesList" class="torrent-option-list"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Barra de Navegação Inferior para Smartphones (< 768px) -->
   <nav id="mobileBottomNav" class="mobile-bottom-nav">
     <button class="mobile-nav-item active" data-target="tv">
@@ -691,6 +829,10 @@
     <button class="mobile-nav-item" data-target="vod">
       <span class="nav-icon">🍿</span>
       <span class="nav-label">Cinema</span>
+    </button>
+    <button class="mobile-nav-item" data-target="torrent">
+      <span class="nav-icon">🧲</span>
+      <span class="nav-label">Torrent</span>
     </button>
     <button class="mobile-nav-item" data-target="favorites">
       <span class="nav-icon">⭐</span>

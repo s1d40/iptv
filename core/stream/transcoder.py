@@ -38,11 +38,16 @@ def stop_transcoder_session(session_hash):
                 except Exception:
                     pass
 
-def start_or_get_transcoder(url):
+def start_or_get_transcoder(url, mode="live", copy_video=False, copy_audio=False):
     """
-    Inicia ou reaproveita uma sessão FFmpeg gerando HLS padrão para o navegador.
+    Inicia ou reaproveita uma sessão FFmpeg gerando HLS para o navegador.
+
+    mode="live"  -> janela deslizante (canais de TV, sem seek, limpa segmentos)
+    mode="vod"   -> playlist do tipo event (filmes/torrent: mantém os segmentos
+                    já gerados, permitindo voltar no tempo), com cópia de codec
+                    quando o vídeo já é compatível (custo de CPU quase zero).
     """
-    session_hash = hashlib.md5(url.encode('utf-8')).hexdigest()[:12]
+    session_hash = hashlib.md5(f"{url}|{mode}".encode('utf-8')).hexdigest()[:12]
     
     with TRANSCODER_LOCK:
         if session_hash in ACTIVE_TRANSCODERS:
@@ -61,14 +66,18 @@ def start_or_get_transcoder(url):
 
         m3u8_out = os.path.join(session_dir, "live.m3u8")
 
-        # Resolve URL canônica caso haja redirecionamento
+        # Resolve URL canônica caso haja redirecionamento.
+        # Streams locais (torrent/transcode) já são canônicos e abrir a conexão
+        # só para descobrir isso desperdiçaria banda do swarm.
         resolved_url = url
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=3.0) as r:
-                resolved_url = r.geturl()
-        except Exception:
-            resolved_url = url
+        is_local = url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
+        if not is_local:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+                with urllib.request.urlopen(req, timeout=3.0) as r:
+                    resolved_url = r.geturl()
+            except Exception:
+                resolved_url = url
 
         cmd = [
             "ffmpeg",
@@ -84,23 +93,46 @@ def start_or_get_transcoder(url):
             "-user_agent", USER_AGENT,
             "-i", resolved_url,
             "-map", "0:v:0?",
-            "-map", "0:a:0?",
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-tune", "zerolatency",
-            "-crf", "23",
-            "-maxrate", "4000k",
-            "-bufsize", "8000k",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-b:a", "128k",
-            "-ar", "44100",
-            "-f", "hls",
-            "-hls_time", "3",
-            "-hls_list_size", "10",
-            "-hls_flags", "delete_segments+split_by_time+temp_file",
-            m3u8_out
+            "-map", "0:a:0?"
         ]
+
+        if copy_video:
+            # Remux puro: o navegador já decodifica esse vídeo, só falta o contêiner
+            cmd += ["-c:v", "copy"]
+        else:
+            cmd += [
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-tune", "zerolatency",
+                "-crf", "23",
+                "-maxrate", "4000k",
+                "-bufsize", "8000k",
+                "-pix_fmt", "yuv420p"
+            ]
+
+        if copy_audio:
+            cmd += ["-c:a", "copy"]
+        else:
+            cmd += ["-c:a", "aac", "-b:a", "160k", "-ac", "2"]
+
+        if mode == "vod":
+            # Playlist crescente: mantém tudo que já foi gerado para permitir seek
+            cmd += [
+                "-f", "hls",
+                "-hls_time", "4",
+                "-hls_list_size", "0",
+                "-hls_playlist_type", "event",
+                "-hls_flags", "independent_segments+temp_file",
+                m3u8_out
+            ]
+        else:
+            cmd += [
+                "-f", "hls",
+                "-hls_time", "3",
+                "-hls_list_size", "10",
+                "-hls_flags", "delete_segments+split_by_time+temp_file",
+                m3u8_out
+            ]
 
         proc = subprocess.Popen(
             cmd,
@@ -114,6 +146,9 @@ def start_or_get_transcoder(url):
             "process": proc,
             "dir": session_dir,
             "url": url,
+            "mode": mode,
+            # Filmes ficam pausados por bem mais tempo que um canal ao vivo
+            "idle_timeout": 600 if mode == "vod" else 25,
             "last_access": time.time()
         }
 
@@ -136,7 +171,7 @@ def cleanup_all_transcoders():
 
 def transcoder_cleaner_worker():
     """
-    Thread de limpeza periódica de sessões inativas (> 25 segundos).
+    Thread de limpeza periódica de sessões inativas (25s ao vivo / 10min VOD).
     """
     while True:
         time.sleep(10)
@@ -144,7 +179,7 @@ def transcoder_cleaner_worker():
         to_kill = []
         with TRANSCODER_LOCK:
             for shash, session in list(ACTIVE_TRANSCODERS.items()):
-                if now - session.get("last_access", now) > 25:
+                if now - session.get("last_access", now) > session.get("idle_timeout", 25):
                     to_kill.append(shash)
         for shash in to_kill:
             stop_transcoder_session(shash)

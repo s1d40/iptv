@@ -12,6 +12,10 @@ venv/
 # IPTV Hub Runtime & Cache
 data/cache/*
 !data/cache/.gitkeep
+data/torrents/
+
+# Clone do acervo YIFY (só o índice em data/catalogs/yify é usado)
+movie_torrents/
 data/*.pid
 data/*.json
 logs/*

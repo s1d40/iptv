@@ -12,23 +12,38 @@ import concurrent.futures
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 VOD_PROVIDERS = {
+    "vidlink": {
+        "name": "VidLink 🍿 (Legendas CC)",
+        "movie_url": "https://vidlink.pro/movie/{id}",
+        "tv_url": "https://vidlink.pro/tv/{id}/{season}/{episode}"
+    },
+    "smashystream": {
+        "name": "SmashyStream 🚀 (OpenSubtitles PT-BR)",
+        "movie_url": "https://embed.smashystream.com/playere.php?tmdb={id}",
+        "tv_url": "https://embed.smashystream.com/playere.php?tmdb={id}&season={season}&episode={episode}"
+    },
+    "multiembed": {
+        "name": "MultiEmbed 🌐 (Multi-Fontes & Dublado)",
+        "movie_url": "https://multiembed.mov/?video_id={id}&tmdb=1",
+        "tv_url": "https://multiembed.mov/?video_id={id}&tmdb=1&s={season}&e={episode}"
+    },
+    "videasy": {
+        "name": "Videasy.net ⚡ (Legendas CC)",
+        "movie_url": "https://player.videasy.net/movie/{id}",
+        "tv_url": "https://player.videasy.net/tv/{id}/{season}/{episode}"
+    },
+    "autoembed": {
+        "name": "AutoEmbed 🎯 (Multi-Servidor)",
+        "movie_url": "https://autoembed.co/movie/tmdb/{id}",
+        "tv_url": "https://autoembed.co/tv/tmdb/{id}/{season}-{episode}"
+    },
     "twoembed": {
         "name": "2Embed 🎬 (Ultra Rápido)",
         "movie_url": "https://www.2embed.cc/embed/{id}",
         "tv_url": "https://www.2embed.cc/embedtv/{id}&s={season}&e={episode}"
     },
-    "smashystream": {
-        "name": "SmashyStream 🚀 (Sem Anúncios)",
-        "movie_url": "https://embed.smashystream.com/playere.php?tmdb={id}",
-        "tv_url": "https://embed.smashystream.com/playere.php?tmdb={id}&season={season}&episode={episode}"
-    },
-    "multiembed": {
-        "name": "MultiEmbed 🌐 (Multi-Fontes)",
-        "movie_url": "https://multiembed.mov/?video_id={id}&tmdb=1",
-        "tv_url": "https://multiembed.mov/?video_id={id}&tmdb=1&s={season}&e={episode}"
-    },
     "vidsrc_in": {
-        "name": "VidSrc.in ⚡ (Servidor 1)",
+        "name": "VidSrc.in 📡 (Servidor 1)",
         "movie_url": "https://vidsrc.in/embed/movie/{id}",
         "tv_url": "https://vidsrc.in/embed/tv/{id}/{season}/{episode}"
     },
@@ -36,11 +51,6 @@ VOD_PROVIDERS = {
         "name": "VidSrc.to 📡 (Servidor 2)",
         "movie_url": "https://vidsrc.to/embed/movie/{id}",
         "tv_url": "https://vidsrc.to/embed/tv/{id}/{season}/{episode}"
-    },
-    "videasy": {
-        "name": "Videasy.net 🍿 (Servidor 3)",
-        "movie_url": "https://player.videasy.net/movie/{id}",
-        "tv_url": "https://player.videasy.net/tv/{id}/{season}/{episode}"
     }
 }
 
@@ -73,6 +83,10 @@ CURATED_TRENDING = [
 ]
 
 PROVIDER_ALIASES = {
+    "vidlink": "vidlink",
+    "vidlink.pro": "vidlink",
+    "autoembed": "autoembed",
+    "autoembed.co": "autoembed",
     "vidsrc": "vidsrc_in",
     "vidsrc_xyz": "vidsrc_in",
     "vidsrc.to": "vidsrc_to",

@@ -194,27 +194,37 @@ def run_tv_catalog_sync(force=False):
         def probe_stream(stream):
             url = stream.get("url")
             if not url:
-                return stream, False, 0
-            health = check_stream_health(url, timeout=2.5)
-            is_online = health.get("status") in ["online", "slow"]
+                return stream, False, 0, False
+            # deep=True pega os canais que respondem no manifesto mas não entregam vídeo;
+            # retries=0 mantém a varredura em lote rápida (o acervo já mede uptime no tempo)
+            health = check_stream_health(url, timeout=2.5, deep=True, retries=0)
+            status = health.get("status")
+            is_online = status in ["online", "slow"]
             lat = health.get("latency_ms", 999) if is_online else 9999
-            return stream, is_online, lat
+            # status "unknown" = falha de DNS da nossa rede. Não conta como
+            # amostra: senão uma oscilação local derruba o tier de canal bom.
+            return stream, is_online, lat, status == "unknown"
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=CATALOG_MAX_WORKERS) as executor:
             future_to_stream = {executor.submit(probe_stream, s): s for s in streams_to_test}
             for future in concurrent.futures.as_completed(future_to_stream):
                 try:
-                    s_data, is_on, lat = future.result()
+                    s_data, is_on, lat, dns_failed = future.result()
                     checked += 1
                     TV_SYNC_STATE["checked_count"] = checked
-                    
-                    # Atualiza o registro permanente no Acervo
-                    record_stream_check(s_data["url"], is_on, latency_ms=lat)
-                    
-                    if is_on:
-                        TV_SYNC_STATE["verified_online"] += 1
+
+                    if dns_failed:
+                        # Nossa rede falhou, não o canal: não registra amostra
+                        # nem conta como offline nas estatísticas da varredura.
+                        TV_SYNC_STATE["dns_failures"] = TV_SYNC_STATE.get("dns_failures", 0) + 1
                     else:
-                        TV_SYNC_STATE["filtered_offline"] += 1
+                        # Atualiza o registro permanente no Acervo
+                        record_stream_check(s_data["url"], is_on, latency_ms=lat)
+
+                        if is_on:
+                            TV_SYNC_STATE["verified_online"] += 1
+                        else:
+                            TV_SYNC_STATE["filtered_offline"] += 1
                         
                     # Progresso escala de 20% a 95%
                     TV_SYNC_STATE["progress"] = 20 + round((checked / total_targets) * 75) if total_targets > 0 else 95

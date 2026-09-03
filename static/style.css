@@ -2807,3 +2807,507 @@ kbd {
 }
 
 
+
+/* =======================================================================
+   PLAYER TORRENT (painel, cards do indexador e modal de seleção)
+   ======================================================================= */
+
+.torrent-panel {
+  background: linear-gradient(90deg, rgba(67, 20, 7, 0.55) 0%, rgba(15, 23, 42, 0.9) 60%);
+  border: 1px solid rgba(249, 115, 22, 0.28);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+.torrent-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.torrent-magnet-box {
+  flex: 1 1 420px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px 4px 12px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.torrent-magnet-box:focus-within {
+  border-color: rgba(249, 115, 22, 0.6);
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.12);
+}
+
+.torrent-magnet-icon {
+  font-size: 1rem;
+  opacity: 0.9;
+}
+
+.torrent-magnet-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-main);
+  font-family: var(--font-family);
+  font-size: 0.84rem;
+  padding: 7px 0;
+  min-width: 0;
+}
+
+.torrent-magnet-input::placeholder {
+  color: var(--text-dim);
+}
+
+.btn-torrent-add {
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 16px;
+  font-family: var(--font-family);
+  font-weight: 700;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-torrent-add:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.torrent-engine-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.torrent-engine-status .engine-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+
+.torrent-engine-status.offline .engine-dot {
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+}
+
+.torrent-engine-warning {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  color: #fca5a5;
+  line-height: 1.6;
+}
+
+.torrent-engine-warning code {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: rgba(2, 6, 23, 0.8);
+  border-radius: 6px;
+  color: #fbbf24;
+  font-size: 0.78rem;
+  user-select: all;
+}
+
+/* Caixa do download ativo */
+.torrent-active-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--radius-sm);
+}
+
+.torrent-active-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.torrent-active-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.torrent-active-name {
+  font-weight: 700;
+  font-size: 0.86rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.torrent-state-pill {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(249, 115, 22, 0.16);
+  color: #fb923c;
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  white-space: nowrap;
+}
+
+.torrent-active-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-torrent-mini {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-family: var(--font-family);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-torrent-mini:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.btn-torrent-mini.primary {
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 700;
+}
+
+.btn-torrent-mini.danger:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+.torrent-progress-track {
+  position: relative;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.torrent-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f97316, #fbbf24);
+  border-radius: 4px;
+  transition: width 0.4s ease;
+}
+
+.torrent-stats-strip {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+.torrent-stat.ready {
+  color: #34d399;
+  font-weight: 700;
+}
+
+/* Cards do indexador */
+.torrent-movie-card .torrent-q-row {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.torrent-q-pill {
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(249, 115, 22, 0.14);
+  color: #fb923c;
+  border: 1px solid rgba(249, 115, 22, 0.3);
+}
+
+/* Modal de seleção */
+.torrent-modal-card {
+  max-width: 560px;
+  width: 100%;
+}
+
+.torrent-modal-body {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.torrent-modal-subtitle {
+  margin-bottom: 12px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.torrent-modal-genres {
+  margin-left: 8px;
+  font-size: 0.78rem;
+}
+
+.torrent-modal-summary {
+  margin-top: 8px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+.torrent-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.torrent-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  color: var(--text-main);
+  font-family: var(--font-family);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.torrent-option:hover {
+  background: rgba(249, 115, 22, 0.1);
+  border-color: rgba(249, 115, 22, 0.45);
+  transform: translateX(2px);
+}
+
+.torrent-option.active {
+  border-color: rgba(52, 211, 153, 0.5);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.torrent-option-quality {
+  font-weight: 800;
+  font-size: 0.88rem;
+  min-width: 54px;
+  color: #fb923c;
+}
+
+.torrent-option-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.torrent-option-meta span:first-child {
+  color: var(--text-main);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.torrent-option-seeds {
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.torrent-option-seeds.green { color: #34d399; }
+.torrent-option-seeds.yellow { color: #fbbf24; }
+.torrent-option-seeds.red { color: #f87171; }
+
+.torrent-option-go {
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+
+/* Botão "Ver via Torrent" no modal de detalhes do Cinema VOD */
+.btn-torrent-hero {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(249, 115, 22, 0.15);
+  color: #fb923c;
+  border: 1px solid rgba(249, 115, 22, 0.4);
+  border-radius: var(--radius-sm);
+  padding: 9px 16px;
+  font-family: var(--font-family);
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.btn-torrent-hero:hover {
+  background: rgba(249, 115, 22, 0.28);
+  transform: translateY(-1px);
+}
+
+.sidebar-hero-item.torrent-hero-item.active {
+  border-color: rgba(249, 115, 22, 0.5);
+}
+
+@media (max-width: 768px) {
+  .torrent-panel {
+    padding: 10px;
+  }
+  .torrent-magnet-box {
+    flex: 1 1 100%;
+  }
+  .torrent-active-actions {
+    width: 100%;
+  }
+  .btn-torrent-mini {
+    flex: 1;
+    text-align: center;
+  }
+}
+
+/* Toast com tipos (info / sucesso / alerta / erro) */
+.toast.toast-success { border-color: var(--color-success); }
+.toast.toast-warn { border-color: var(--color-warning); }
+.toast.toast-error {
+  border-color: #ef4444;
+  background: #2a1315;
+}
+
+/* Barra inferior mobile com 6 abas: aperta o espaçamento em telas estreitas */
+@media (max-width: 420px) {
+  .mobile-nav-item {
+    padding: 6px 4px;
+  }
+  .mobile-nav-item .nav-label {
+    font-size: 0.6rem;
+  }
+  .mobile-nav-item .nav-icon {
+    font-size: 1.05rem;
+  }
+}
+
+/* Filtros da aba Torrent */
+.torrent-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.torrent-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.torrent-chip {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-family: var(--font-family);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.torrent-chip:hover {
+  border-color: rgba(249, 115, 22, 0.4);
+  color: var(--text-main);
+}
+
+.torrent-chip.active {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(249, 115, 22, 0.5);
+  color: #fb923c;
+}
+
+.torrent-seed-filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.torrent-seed-filter .toolbar-dropdown {
+  height: 26px;
+  font-size: 0.74rem;
+  padding: 0 6px;
+}
+
+/* Selo da fonte e do episódio nos cards */
+.torrent-source-pill {
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.torrent-episode-pill {
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+/* Na aba Torrent a barra de filtros de canais não se aplica (ela tem os
+   próprios chips). Esconder evita também que um clique nela repinte a grade. */
+body.mode-torrent .channels-toolbar .toolbar-row,
+body.mode-torrent #categoryPills,
+body.mode-torrent #qualityChips,
+body.mode-torrent #healthScanProgressContainer,
+body.mode-torrent #tierFilterRow {
+  display: none !important;
+}
