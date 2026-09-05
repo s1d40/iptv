@@ -9,6 +9,7 @@ conforme as peças vão sendo baixadas.
 import os
 import re
 import time
+import socket
 import threading
 import urllib.request
 import urllib.parse
@@ -76,6 +77,21 @@ PUBLIC_TRACKERS = [
     "udp://p4p.arenabg.com:1337/announce",
     "udp://tracker.internetwarriors.net:1337/announce"
 ]
+
+# Nós de bootstrap do DHT. São resolvidos por nós e entregues como IP porque o
+# libtorrent usa o resolvedor do sistema (C++), que não passa pelo cache/fallback
+# de DNS do core.net — se o DNS da máquina está ruim, o DHT nunca sobe.
+DHT_BOOTSTRAP_HOSTS = [
+    ("dht.libtorrent.org", 25401),
+    ("router.bittorrent.com", 6881),
+    ("dht.transmissionbt.com", 6881),
+    ("router.utorrent.com", 6881),
+    ("router.bitcomet.com", 6881)
+]
+
+# Cache de resolução host -> ip (a mesma lista de trackers é usada o tempo todo)
+_HOST_IP_CACHE = {}
+_HOST_IP_TTL = 1800
 
 # Peças baixadas antecipadamente à frente da posição de leitura
 READAHEAD_PIECES = 12
@@ -151,6 +167,13 @@ def get_session():
         lt = _require_lt()
         os.makedirs(TORRENT_DIR, exist_ok=True)
 
+        # Garante o cache/fallback de DNS antes de resolver os nós do DHT
+        try:
+            from core.net import install_dns_cache
+            install_dns_cache()
+        except Exception:
+            pass
+
         desired = {
             "user_agent": "qBittorrent/4.6.2",
             "listen_interfaces": f"0.0.0.0:{TORRENT_PORT},[::]:{TORRENT_PORT}",
@@ -175,6 +198,13 @@ def get_session():
             "auto_manage_prefer_seeds": False
         }
 
+        # O libtorrent resolve nomes pelo resolvedor do sistema. Se ele estiver
+        # ruim, o DHT não sobe — então entregamos os nós já resolvidos em IP.
+        bootstrap = _dht_bootstrap_por_ip()
+        if bootstrap:
+            desired["dht_bootstrap_nodes"] = bootstrap
+            print(f"[Torrent] DHT bootstrap por IP: {bootstrap}")
+
         # Filtra chaves inexistentes na versão instalada (2.0 removeu várias de 1.x)
         try:
             valid_keys = set(lt.default_settings().keys())
@@ -183,15 +213,47 @@ def get_session():
             settings = desired
 
         _SESSION = lt.session(settings)
-        try:
-            _SESSION.add_dht_router("router.bittorrent.com", 6881)
-            _SESSION.add_dht_router("dht.transmissionbt.com", 6881)
-            _SESSION.add_dht_router("router.utorrent.com", 6881)
-        except Exception:
-            pass
+
+        # add_dht_router com hostname depende do resolvedor do libtorrent;
+        # passamos o IP que nós mesmos resolvemos.
+        for host, porta in DHT_BOOTSTRAP_HOSTS:
+            ip = resolve_host(host)
+            if not ip:
+                continue
+            try:
+                _SESSION.add_dht_router(ip, porta)
+            except Exception:
+                pass
 
         _start_janitor()
+        _aquecer_resolucao()
         return _SESSION
+
+
+def _aquecer_resolucao():
+    """
+    Resolve trackers e nós de DHT em background assim que a sessão sobe, para
+    que o primeiro magnet do usuário já encontre tudo em cache.
+    """
+    def _worker():
+        import concurrent.futures
+        hosts = []
+        for tracker in PUBLIC_TRACKERS:
+            try:
+                host = urllib.parse.urlparse(tracker).hostname
+                if host:
+                    hosts.append(host)
+            except Exception:
+                continue
+        hosts.extend(h for h, _ in DHT_BOOTSTRAP_HOSTS)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+            list(executor.map(resolve_host, dict.fromkeys(hosts)))
+
+        resolvidos = sum(1 for v in _HOST_IP_CACHE.values() if v[1])
+        print(f"[Torrent] {resolvidos}/{len(_HOST_IP_CACHE)} trackers e nós de DHT resolvidos em cache")
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 # ---------------------------------------------------------------------------
@@ -227,12 +289,143 @@ def _param_get(params, key, default=None):
     return getattr(params, key, default)
 
 
+def _ip_utilizavel(ip):
+    """
+    Descarta respostas de DNS que não servem como tracker público: loopback,
+    rede privada, link-local e afins. Resolvedor sequestrado costuma devolver
+    127.0.0.1 ou o IP de um portal — apontar o tracker para lá trava o anúncio.
+    """
+    if not ip:
+        return False
+    try:
+        partes = [int(p) for p in ip.split(".")]
+    except ValueError:
+        return False
+    if len(partes) != 4:
+        return False
+
+    a, b = partes[0], partes[1]
+    if a in (0, 10, 127):
+        return False
+    if a == 172 and 16 <= b <= 31:
+        return False
+    if a == 192 and b == 168:
+        return False
+    if a == 169 and b == 254:
+        return False
+    if a >= 224:  # multicast e reservados
+        return False
+    return True
+
+
+def resolve_host(host, only_cached=False):
+    """
+    Resolve um host para IPv4 usando o resolvedor do Python — que, com o
+    core.net instalado, tem cache e cai para 1.1.1.1/8.8.8.8 quando o DNS do
+    sistema falha. É assim que contornamos o resolvedor interno do libtorrent.
+
+    only_cached=True devolve apenas o que já está em cache. Usado no caminho do
+    clique do usuário: resolver 12 trackers na hora, com o DNS ruim, custava
+    dezenas de segundos antes do torrent sequer começar.
+    """
+    agora = time.time()
+    cached = _HOST_IP_CACHE.get(host)
+    if cached and agora - cached[0] < _HOST_IP_TTL:
+        return cached[1]
+    if only_cached:
+        return None
+
+    ip = None
+    try:
+        for info in socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM):
+            candidato = info[4][0]
+            if _ip_utilizavel(candidato):
+                ip = candidato
+                break
+    except Exception:
+        ip = None
+
+    _HOST_IP_CACHE[host] = (agora, ip)
+    return ip
+
+
+def _tracker_url_por_ip(url, only_cached=False):
+    """Troca o hostname de uma URL de tracker pelo IP resolvido."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except Exception:
+        return None
+    if not parsed.hostname or parsed.scheme not in ("udp", "http"):
+        return None
+    # Já é IP puro
+    if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", parsed.hostname):
+        return None
+
+    ip = resolve_host(parsed.hostname, only_cached=only_cached)
+    if not ip:
+        return None
+
+    porta = f":{parsed.port}" if parsed.port else ""
+    return f"{parsed.scheme}://{ip}{porta}{parsed.path or ''}"
+
+
+def _dht_bootstrap_por_ip():
+    """Lista 'ip:porta,...' dos nós de bootstrap que conseguimos resolver."""
+    nos = []
+    for host, porta in DHT_BOOTSTRAP_HOSTS:
+        ip = resolve_host(host)
+        if ip:
+            nos.append(f"{ip}:{porta}")
+    return ",".join(nos)
+
+
+def _adicionar_trackers_por_ip(handle, only_cached=False):
+    """
+    Duplica cada tracker do torrent numa versão por IP. O original continua na
+    lista (volta a funcionar sozinho se o DNS melhorar), mas o por-IP garante
+    anúncio mesmo com a resolução do libtorrent quebrada.
+    """
+    try:
+        atuais = handle.trackers()
+    except Exception:
+        return 0
+
+    existentes = {t.get("url") for t in atuais if isinstance(t, dict)}
+    adicionados = 0
+
+    for tracker in atuais:
+        url = tracker.get("url") if isinstance(tracker, dict) else None
+        if not url:
+            continue
+        por_ip = _tracker_url_por_ip(url, only_cached=only_cached)
+        if not por_ip or por_ip in existentes:
+            continue
+        try:
+            handle.add_tracker({"url": por_ip, "tier": tracker.get("tier", 0)})
+            existentes.add(por_ip)
+            adicionados += 1
+        except Exception:
+            continue
+
+    return adicionados
+
+
 def _augment_magnet(magnet):
-    """Anexa trackers públicos a magnets sem tracker (comuns em buscas por hash)."""
-    if "&tr=" in magnet or "?tr=" in magnet:
+    """
+    Garante trackers no magnet. Além dos públicos por hostname, anexa a versão
+    por IP de cada um: com o DNS da máquina ruim, só a versão por IP anuncia.
+    """
+    urls = list(PUBLIC_TRACKERS) if ("&tr=" not in magnet and "?tr=" not in magnet) else []
+
+    # Versão por IP dos trackers públicos (sempre, mesmo se o magnet já tem tr=)
+    for tracker in PUBLIC_TRACKERS:
+        por_ip = _tracker_url_por_ip(tracker, only_cached=True)
+        if por_ip:
+            urls.append(por_ip)
+
+    if not urls:
         return magnet
-    extra = "".join(f"&tr={urllib.parse.quote(t, safe='')}" for t in PUBLIC_TRACKERS)
-    return magnet + extra
+    return magnet + "".join(f"&tr={urllib.parse.quote(u, safe='')}" for u in urls)
 
 
 def _fetch_torrent_bytes(url):
@@ -326,6 +519,18 @@ def add_torrent(source, wait_metadata=8.0):
         except Exception:
             pass
 
+        # Trackers vindos do próprio .torrent/magnet também ganham versão por IP.
+        # Aqui só o que já está em cache, para não segurar a resposta ao usuário.
+        try:
+            _adicionar_trackers_por_ip(handle, only_cached=True)
+            handle.force_reannounce()
+            handle.force_dht_announce()
+        except Exception:
+            pass
+
+        # O que ainda não estava resolvido entra logo em seguida, em background
+        _reforcar_trackers_depois(handle)
+
         tid = _infohash_of(handle)
         now = time.time()
         if tid in TORRENTS:
@@ -344,6 +549,25 @@ def add_torrent(source, wait_metadata=8.0):
         wait_for_metadata(tid, timeout=wait_metadata)
 
     return tid
+
+
+def _reforcar_trackers_depois(handle, atrasos=(3, 12, 30)):
+    """
+    Resolve os trackers que faltaram e os adiciona ao torrent já em andamento,
+    reanunciando a cada rodada. Roda fora do caminho do clique do usuário.
+    """
+    def _worker():
+        for atraso in atrasos:
+            time.sleep(atraso)
+            try:
+                extras = _adicionar_trackers_por_ip(handle)
+                if extras:
+                    print(f"[Torrent] +{extras} tracker(s) por IP após {atraso}s")
+                    handle.force_reannounce()
+            except Exception:
+                return
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def wait_for_metadata(tid, timeout=60.0):
